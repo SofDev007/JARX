@@ -15,6 +15,7 @@ import 'package:Bloomee/plugins/utils/plugin_display_name.dart';
 import 'package:Bloomee/plugins/errors/plugin_exceptions.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/services/remote_control.dart';
+import 'package:Bloomee/services/jam.dart';
 import 'package:Bloomee/services/app_updater.dart';
 import 'package:Bloomee/services/player/song_cache.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
@@ -504,7 +505,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> play() async {
     if (_isDisposed) return;
-    if (_remote) return RemoteControl.instance.sendCommand('play');
+    if (_away('play')) return;
     if (UpdateGate.blocked) return UpdateGate.playBlocked();
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
@@ -528,7 +529,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> pause() async {
     if (_isDisposed) return;
-    if (_remote) return RemoteControl.instance.sendCommand('pause');
+    if (_away('pause')) return;
     // Manual pause clears any pending auto-resume.
     _shouldResumeAfterInterruption = false;
     await engine.pause();
@@ -537,10 +538,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> seek(Duration position) async {
     if (_isDisposed) return;
-    if (_remote) {
-      return RemoteControl.instance
-          .sendCommand('seek', {'pos': position.inMilliseconds});
-    }
+    if (_away('seek', {'pos': position.inMilliseconds})) return;
     await engine.seek(position);
   }
 
@@ -614,11 +612,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   }) {
     if (_isDisposed) return Future.value();
     // Control mode: the other phone plays this queue, this one stays silent.
-    if (doPlay && _remote) {
-      RemoteControl.instance.sendQueue(_queueManager.tracks,
-          _queueManager.currentIndex, queueTitle.valueOrNull ?? '');
-      return Future.value();
-    }
+    if (doPlay && _awayQueue()) return Future.value();
     if (doPlay && UpdateGate.blocked) {
       UpdateGate.playBlocked();
       return Future.value();
@@ -1072,7 +1066,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
   @override
   Future<void> skipToNext() async {
-    if (_remote) return RemoteControl.instance.sendCommand('next');
+    if (_away('next')) return;
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
     final skipped = _queueManager.currentTrack;
@@ -1113,7 +1107,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
   @override
   Future<void> skipToPrevious() async {
-    if (_remote) return RemoteControl.instance.sendCommand('prev');
+    if (_away('prev')) return;
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
     await _internalSkipToPrevious();
@@ -1245,9 +1239,9 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> addQueueItem(MediaItem mi) => addQueueTrack(mediaItemToTrack(mi));
 
-  Future<void> addQueueTrack(Track track) async => _remote
-      ? RemoteControl.instance.sendTracks('add', [track])
-      : _queueManager.addTrack(track);
+  Future<void> addQueueTrack(Track track) async {
+    if (!_awayTracks('add', [track])) _queueManager.addTrack(track);
+  }
 
   @override
   Future<void> addQueueItems(List<MediaItem> items,
@@ -1255,10 +1249,11 @@ class BloomeeMusicPlayer extends BaseAudioHandler
       addQueueTracks(items.map(mediaItemToTrack).toList(), atLast: atLast);
 
   Future<void> addQueueTracks(List<Track> tracks,
-          {bool atLast = false}) async =>
-      _remote
-          ? RemoteControl.instance.sendTracks('add', tracks)
-          : _queueManager.addTracks(tracks, atLast: atLast);
+      {bool atLast = false}) async {
+    if (!_awayTracks('add', tracks)) {
+      _queueManager.addTracks(tracks, atLast: atLast);
+    }
+  }
 
   /// [title] is shown as "Enjoying From …"; without one (search, a single
   /// song) it's the source of the first track ("YouTube Music", "JioSaavn").
@@ -1277,9 +1272,9 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   Future<void> addPlayNextItem(MediaItem item) =>
       addPlayNextTrack(mediaItemToTrack(item));
 
-  Future<void> addPlayNextTrack(Track track) async => _remote
-      ? RemoteControl.instance.sendTracks('playNext', [track])
-      : _queueManager.addPlayNext(track);
+  Future<void> addPlayNextTrack(Track track) async {
+    if (!_awayTracks('playNext', [track])) _queueManager.addPlayNext(track);
+  }
 
   /// Plays [tracks] from [idx], starting at [position] ("Move music here").
   Future<void> playTracksAt(List<Track> tracks, int idx,
@@ -1291,8 +1286,35 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     }
   }
 
-  /// Control mode (RemoteControl): another phone plays, this one sends.
-  bool get _remote => RemoteControl.instance.controlling != null;
+  /// Control mode (RemoteControl: another phone plays, this one sends) or a
+  /// Jam (the room decides, every phone follows it): the action goes there
+  /// instead of being done here. True when it went.
+  bool _away(String cmd, [Map<String, Object?> args = const {}]) {
+    if (RemoteControl.instance.controlling != null) {
+      RemoteControl.instance.sendCommand(cmd, args);
+      return true;
+    }
+    return JamSession.instance.send(cmd, args);
+  }
+
+  bool _awayQueue() {
+    final title = queueTitle.valueOrNull ?? '';
+    if (RemoteControl.instance.controlling != null) {
+      RemoteControl.instance
+          .sendQueue(_queueManager.tracks, _queueManager.currentIndex, title);
+      return true;
+    }
+    return JamSession.instance
+        .sendQueue(_queueManager.tracks, _queueManager.currentIndex, title);
+  }
+
+  bool _awayTracks(String cmd, List<Track> tracks) {
+    if (RemoteControl.instance.controlling != null) {
+      RemoteControl.instance.sendTracks(cmd, tracks);
+      return true;
+    }
+    return JamSession.instance.sendTracks(cmd, tracks);
+  }
 
   @override
   Future<void> insertQueueItem(int index, MediaItem mi) async =>

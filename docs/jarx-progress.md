@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 29 Nov 2026 (build 56 built; 55 installed on the owner's phone).
+Last updated: 29 Nov 2026 (build 57 built).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -61,7 +61,7 @@ Server work alongside: bans survive account deletion, phone cap checked inside
 the write, AI report cap (20 a day per person), only the owner's sign-in can
 be the admin page.
 
-## Builds 45–56: queue, player, Jarvix, game, phone control
+## Builds 45–57: queue, player, Jarvix, game, phone control
 
 Build 45 was installed for testing but never released; 46–49 were test
 rounds on the phone. Builds 50–53 were released as compulsory updates.
@@ -76,6 +76,7 @@ rounds on the phone. Builds 50–53 were released as compulsory updates.
 | 54 | 2.2.9 | Other phones in full: play anything on them (Control mode), live progress + seek, each phone's media volume, Move music here, rename phones, messages on the controlled phone; "On this phone" and the speaker picker removed |
 | 55 | 2.2.10 | Full-screen video: double-tap ±10 s, the next song's own video, queue beside the video |
 | 56 | 2.2.11 | Songs vs videos (Your corner "Top watched videos", suggestions kept apart), YouTube results with their own 16:9 picture + length + Music/Video tag, "YouTube Video" → "YouTube", smoother music video (seek follows at once, less stutter); plugin ytvideo v7 |
+| 57 | 2.2.12 | Jam: listen together (any accounts, up to 8 phones) with link + QR + scan; video keeps playing under the notification panel |
 
 ## How phone control works (54)
 
@@ -125,6 +126,21 @@ also gives video tracks their own 16:9 thumbnail (it used to pick the
 channel's avatar). Mom's edition (build:MOM) will show YouTube results as big
 cards (option B of `jarx-releases/mockups/youtube-thumbnails-56.png`).
 
+## How Jam works (57)
+
+`server/src/jam.js`: POST /jam makes a 6-letter code and a room (Durable
+Object `JamRoom`, host = the account that made it); GET /jam/<code>
+(WebSocket, signed in) joins it. The room keeps the queue (up to 150 songs),
+the song index, play/pause, position and the time of that position; every
+action (load, play, pause, seek, next, prev, add, playNext) changes it and is
+sent to every phone, the sender too. `lib/services/jam.dart` (JamSession)
+sends the player's actions there (BloomeeMusicPlayer `_away*`, shared with
+54's Control mode) and follows the room (same song, play/pause, within 2 s;
+checked again every 10 s). Links: `<server>/j/<code>` (Android app link,
+verified by `/.well-known/assetlinks.json`; `jarx://jam/<code>` as a
+fallback); the QR is drawn with the `qr` package; the camera is Google's code
+scanner (Play services, no camera permission).
+
 ## Planned / later
 
 - Owner-only music-video download (never for users).
@@ -135,4 +151,4 @@ cards (option B of `jarx-releases/mockups/youtube-thumbnails-56.png`).
 - Security audit after v1 (cleartext, backups and plugin checks done in 33).
 - Jarvix persona: language rule, creator, full forms, comebacks.
 - Push notifications (FCM): proposal only (`docs/push-notifications-plan.md`).
-- Later ideas: Jam together (listen together on two phones), show the other phone's queue in Control mode.
+- Later ideas: show the other phone's queue in Control mode; Jam: show the shared queue to everyone.

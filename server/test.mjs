@@ -377,4 +377,73 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   await obj.webSocketMessage(a, JSON.stringify({ t: 'rename', id: 'idb2', name: '' }));
   assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, 'CPH2641', 'an empty name goes back to the model');
 }
+// Jam: the link page and Android's app-links file are public; creating and
+// joining need a sign-in.
+{
+  const page = await call('GET', '/j/k7q2px');
+  assert.equal(page.status, 200);
+  assert.match(page.body, /invited to a Jam/);
+  assert.match(page.body, /intent:\/\/jam\/K7Q2PX/);
+  assert.match((await call('GET', '/j/x')).body, /looks wrong/);
+  const links = await call('GET', '/.well-known/assetlinks.json');
+  assert.equal(links.body[0].target.package_name, 'com.jaiswal.jarx');
+  assert.equal((await call('POST', '/jam')).status, 401, 'signed out');
+  const inits = [];
+  env.JAM = { idFromName: (n) => 'jam:' + n,
+    get: (id) => ({ fetch: async (r) => { inits.push([id, r.url]); return new Response('ok'); } }) };
+  const made = (await call('POST', '/jam', { token: ra })).body;
+  assert.match(made.code, /^[A-Z2-9]{6}$/);
+  assert.equal(made.link, 'https://jarx.test/j/' + made.code);
+  assert.deepEqual(inits[0], ['jam:' + made.code, 'https://jam/init?host=r1']);
+  assert.equal((await call('GET', '/jam/' + made.code, { token: ra })).status, 426, 'websocket only');
+}
+
+// The Jam room: everyone follows one shared state.
+{
+  const { JamRoom } = await import('./src/jam.js');
+  const socks = [], store = new Map();
+  const ctx = { acceptWebSocket: (ws, tags) => { ws.tags = tags; socks.push(ws); },
+    getWebSockets: (tag) => socks.filter((w) => w.readyState === 1 && (!tag || w.tags.includes(tag))),
+    storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); },
+      deleteAll: async () => store.clear() } };
+  const fakeWs = () => { let att; return { readyState: 1, got: [], send(m) { this.got.push(JSON.parse(m)); },
+    close() { this.readyState = 3; }, serializeAttachment: (a) => { att = structuredClone(a); },
+    deserializeAttachment: () => structuredClone(att) }; };
+  const room = new JamRoom(ctx);
+  assert.equal((await room.fetch(new Request('https://jam/x?id=a'))).status, 404, 'no Jam yet');
+  await room.fetch(new Request('https://jam/init?host=u1', { method: 'POST' }));
+  const host = fakeWs(), guest = fakeWs();
+  await room.join(host, 'ida', 'u1', 'Arnav');
+  await room.join(guest, 'idb', 'u2', 'Didi');
+  assert.deepEqual(guest.got[0].state, null, 'nothing playing yet');
+  assert.deepEqual(host.got.at(-1).members.map((m) => [m.name, m.host]), [['Arnav', true], ['Didi', false]]);
+  const t = (id) => ({ id, title: id });
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'load', tracks: [t('a'), t('b'), t('c')], idx: 1, title: 'Mix' }));
+  let s = host.got.at(-1);
+  assert.equal(s.did, 'load'); assert.equal(s.by, 'Didi');
+  assert.deepEqual([s.state.idx, s.state.playing, s.state.pos, s.state.title], [1, true, 0, 'Mix']);
+  assert.deepEqual(guest.got.at(-1).state, s.state, 'the sender follows the room too');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'pause' }));
+  assert.equal(guest.got.at(-1).state.playing, false);
+  await room.webSocketMessage(host, JSON.stringify({ t: 'seek', pos: 90000 }));
+  assert.equal(guest.got.at(-1).state.pos, 90000);
+  await room.webSocketMessage(host, JSON.stringify({ t: 'prev' }));
+  assert.deepEqual([guest.got.at(-1).state.idx, guest.got.at(-1).state.pos], [1, 0], 'previous after 3 s restarts the song');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'prev' }));
+  assert.equal(guest.got.at(-1).state.idx, 0, 'previous at the start goes back a song');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'playNext', tracks: [t('x')] }));
+  assert.deepEqual(guest.got.at(-1).state.tracks.map((x) => x.id), ['a', 'x', 'b', 'c']);
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'add', tracks: [t('z')] }));
+  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'x', 'b', 'c', 'z']);
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'next' }));
+  assert.equal(host.got.at(-1).state.idx, 1);
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'end' }));
+  assert.equal(host.readyState, 1, 'only who started it ends the Jam');
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'leave' }));
+  assert.deepEqual(host.got.at(-1).members.map((m) => m.name), ['Arnav'], 'a guest leaves');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'end' }));
+  assert.equal(host.got.at(-1).t, 'ended');
+  assert.equal(host.readyState, 3);
+  assert.equal(store.size, 0, 'an ended Jam is forgotten');
+}
 console.log('all server checks passed');

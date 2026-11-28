@@ -249,8 +249,15 @@ class _MiniVideoState extends State<MiniVideo> {
   /// picture play (and download). It stays paused behind the mini player,
   /// on other screens and in the background.
   late bool _visible = context.read<PlayerOverlayCubit>().state;
-  bool _resumed = WidgetsBinding.instance.lifecycleState == null ||
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  bool _resumed = _onScreen(WidgetsBinding.instance.lifecycleState);
+
+  /// The notification panel pulled down makes JARX "inactive" while it's
+  /// still on screen: the picture keeps playing (pausing it there made it
+  /// lag and catch up once the panel closed).
+  static bool _onScreen(AppLifecycleState? s) =>
+      s == null ||
+      s == AppLifecycleState.resumed ||
+      s == AppLifecycleState.inactive;
   bool get _shown => _visible && _resumed;
   StreamSubscription<bool>? _overlaySub;
   StreamSubscription<Duration>? _seekSub;
@@ -264,8 +271,7 @@ class _MiniVideoState extends State<MiniVideo> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-        onStateChange: (s) =>
-            _setShown(resumed: s == AppLifecycleState.resumed));
+        onStateChange: (s) => _setShown(resumed: _onScreen(s)));
     _overlaySub = context
         .read<PlayerOverlayCubit>()
         .stream
@@ -359,9 +365,13 @@ class _MiniVideoState extends State<MiniVideo> {
   }
 
   void _setShown({bool? visible, bool? resumed}) {
+    final was = _shown;
     _visible = visible ?? _visible;
     _resumed = resumed ?? _resumed;
     _keepInTime();
+    // Back on screen: the song went on meanwhile, so the picture jumps to
+    // it at once instead of catching up.
+    if (!was && _shown && _engine.playing) _followSeek(_engine.position);
   }
 
   PlayerEngine get _engine =>

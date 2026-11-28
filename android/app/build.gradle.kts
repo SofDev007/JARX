@@ -103,3 +103,9 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Jam: scan a friend's code with Google's own scanner (Play services;
+    // no camera permission for JARX).
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+}

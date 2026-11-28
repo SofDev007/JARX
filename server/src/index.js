@@ -7,9 +7,12 @@
 import { FAVICON_PNG_B64 } from './favicon.js';
 import * as ai from './ai.js';
 import * as remote from './remote.js';
+import * as jam from './jam.js';
 
-// The account's Durable Object (remote control between its phones).
+// The account's Durable Object (remote control between its phones), and one
+// per Jam (listen together).
 export { Remote } from './remote.js';
+export { JamRoom } from './jam.js';
 
 const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
 const SESSION_DAYS = 180;
@@ -283,6 +286,10 @@ async function route(req, env) {
   const page = { 'GET /': HOME_PAGE, 'GET /privacy': PRIVACY_PAGE, 'GET /admin': path === 'GET /admin' && adminPage(env) }[path];
   if (page) return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', ...PAGE_HEADERS } });
   if (path === 'POST /auth/google') return signIn(req, env);
+  // Jam links: public (the page, and Android's check that JARX owns them).
+  if (path === 'GET /.well-known/assetlinks.json') return json(jam.ASSET_LINKS);
+  const jamLink = /^GET \/j\/([A-Za-z0-9]{1,12})$/.exec(path);
+  if (jamLink) return jam.linkPage(jamLink[1].toUpperCase());
 
   const user = await sessionUser(req, env);
   if (!user) return json({ error: 'signed_out' }, 401);
@@ -291,6 +298,9 @@ async function route(req, env) {
   if (user.status === 'banned' && !leaving) return json({ error: 'banned', reason: user.ban_reason || '' }, 403);
   if (user.status === 'pending' && !leaving) return json({ error: 'pending' }, 403);
   const isAdmin = user.email === env.ADMIN_EMAIL;
+
+  const jamJoin = /^GET \/jam\/([A-Za-z0-9]{1,12})$/.exec(path);
+  if (jamJoin) return jam.join(req, env, user, jamJoin[1].toUpperCase());
 
   switch (path) {
     case 'GET /me':
@@ -322,6 +332,8 @@ async function route(req, env) {
       return ai.tags(req, env, user);
     case 'POST /ai/report':
       return ai.report(req, env, user);
+    case 'POST /jam':
+      return jam.create(req, env, user);
     case 'GET /remote':
       return remote.connect(req, env, user);
     case 'POST /report':

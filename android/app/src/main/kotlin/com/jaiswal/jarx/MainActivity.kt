@@ -13,6 +13,20 @@ import io.flutter.plugin.common.MethodChannel
 // engine, so the UI and background playback stay one app.
 class MainActivity : AudioServiceActivity() {
     private var visualizer: Visualizer? = null
+    private var appChannel: MethodChannel? = null
+    private var linkTaken = false
+
+    /** A Jam link (https://…/j/CODE or jarx://jam/CODE), or null. */
+    private fun jamLinkOf(intent: Intent?): String? {
+        val link = intent?.data?.toString() ?: return null
+        return if ("/j/" in link || link.startsWith("jarx://jam/")) link else null
+    }
+
+    // A Jam link opened while JARX is already running.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        jamLinkOf(intent)?.let { appChannel?.invokeMethod("link", it) }
+    }
 
     // Offers JARX's audio session to equalizer apps, takes it back, or opens
     // the installed equalizer's panel. PlayerEngine decides when.
@@ -21,7 +35,23 @@ class MainActivity : AudioServiceActivity() {
         // Restarts the app process: the only way to reopen a database left
         // locked by an earlier engine in this process (see AppRestart in Dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jarx/app")
+            .also { appChannel = it }
             .setMethodCallHandler { call, result ->
+                // Jam: the link JARX was opened with (once), and Google's
+                // code scanner for a friend's Jam code.
+                if (call.method == "takeLink") {
+                    val link = if (linkTaken) null else jamLinkOf(intent)
+                    linkTaken = true
+                    return@setMethodCallHandler result.success(link)
+                }
+                if (call.method == "scanQr") {
+                    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this)
+                        .startScan()
+                        .addOnSuccessListener { result.success(it.rawValue) }
+                        .addOnCanceledListener { result.success(null) }
+                        .addOnFailureListener { result.error("scan", it.message, null) }
+                    return@setMethodCallHandler
+                }
                 // In-app updater: hand a downloaded JARX APK to Android's
                 // installer (Android asks the user to allow it once).
                 if (call.method == "installApk") {

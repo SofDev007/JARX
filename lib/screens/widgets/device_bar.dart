@@ -8,7 +8,9 @@ import 'dart:io';
 
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/services/account/account.dart';
+import 'package:Bloomee/screens/widgets/jam_widgets.dart';
 import 'package:Bloomee/screens/widgets/remote_widgets.dart';
+import 'package:Bloomee/services/jam.dart';
 import 'package:Bloomee/services/remote_control.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -89,18 +91,29 @@ class _DeviceBarState extends State<DeviceBar> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<List<JamMember>>(
+          valueListenable: JamSession.instance.members,
+          builder: (context, members, _) => _bar(context, members));
+
+  Widget _bar(BuildContext context, List<JamMember> members) {
     final out = _out;
-    final label = out == null
-        ? ''
-        : out.onPhone
-            ? 'THIS PHONE'
-            : out.name.toUpperCase();
-    final sub = out == null
-        ? ''
-        : out.onPhone
-            ? out.name
-            : out.phone;
+    // In a Jam: who's listening, instead of this phone's speaker.
+    final inJam = JamSession.instance.code.value != null;
+    final label = inJam
+        ? 'IN A JAM'
+        : out == null
+            ? ''
+            : out.onPhone
+                ? 'THIS PHONE'
+                : out.name.toUpperCase();
+    final sub = inJam
+        ? members.map((m) => m.name).join(' + ')
+        : out == null
+            ? ''
+            : out.onPhone
+                ? out.name
+                : out.phone;
     return Semantics(
       button: true,
       label: 'Playing on $label. Show devices',
@@ -181,6 +194,8 @@ Future<void> showDevicesSheet(BuildContext context) async {
                       fontWeight: FontWeight.w700)),
               const SizedBox(height: 14),
               _NowCard(out, vol),
+              // Listen together (a Jam).
+              const JamCard(),
               const _Section('YOUR OTHER PHONES'),
               const _OtherPhones(),
             ],

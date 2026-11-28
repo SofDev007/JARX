@@ -45,3 +45,12 @@ class_name = "Remote"
 [[migrations]]
 tag = "v1-remote"
 new_sqlite_classes = ["Remote"]
+
+# Jam: listen together, one per Jam (src/jam.js).
+[[durable_objects.bindings]]
+name = "JAM"
+class_name = "JamRoom"
+
+[[migrations]]
+tag = "v2-jam"
+new_sqlite_classes = ["JamRoom"]

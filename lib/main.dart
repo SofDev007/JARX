@@ -2,6 +2,7 @@ import 'package:Bloomee/services/account/sync.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/remote_control.dart';
 import 'package:Bloomee/services/media_kind.dart';
+import 'package:Bloomee/services/jam.dart';
 import 'package:Bloomee/screens/screen/account/account_gate.dart';
 import 'dart:async';
 import 'dart:io' as io;
@@ -196,6 +197,7 @@ Future<void> _initApp() async {
       unawaited(bloomeePlayerCubit.bloomeePlayer.pause());
       unawaited(Sync.instance.stop());
       RemoteControl.instance.stop();
+      unawaited(JamSession.instance.leave(quiet: true));
     }
   }
 
@@ -204,6 +206,10 @@ Future<void> _initApp() async {
   // YouTube categories: songs vs videos for Home and suggestions.
   unawaited(MediaKinds.load());
   onAccount();
+  // Jam: follow the player, and join from a Jam link JARX was opened with.
+  JamSession.instance
+    ..attach(bloomeePlayerCubit.bloomeePlayer)
+    ..listenForLinks();
 }
 
 class MyApp extends StatefulWidget {

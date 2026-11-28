@@ -13,6 +13,7 @@ import 'package:Bloomee/screens/widgets/up_next_panel.dart';
 import 'package:Bloomee/screens/widgets/media_metadata_links.dart';
 import 'package:Bloomee/screens/widgets/marquee_overflow.dart';
 import 'package:Bloomee/screens/widgets/device_bar.dart';
+import 'package:Bloomee/screens/widgets/jam_widgets.dart';
 import 'package:Bloomee/services/bloomee_player.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
@@ -125,7 +126,9 @@ class _AudioPlayerViewState extends State<AudioPlayerView>
                 size: 25, color: Default_Theme.primaryColor1),
           )
         ],
-        title: Column(
+        // In a Jam: "JAM · 2 listening" (tap for the Jam) instead.
+        title: JamChip(
+            orElse: Column(
           children: [
             Text(
               l10n.playerEnjoyingFrom,
@@ -152,7 +155,7 @@ class _AudioPlayerViewState extends State<AudioPlayerView>
               },
             ),
           ],
-        ),
+        )),
       ),
       body: AnimatedSwitcher(
         duration: const Duration(seconds: 1),

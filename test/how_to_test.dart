@@ -28,6 +28,10 @@ void main() {
     'dusre phone ka gaana kaise control karu': 'remote',
     'can i pause my sister phone from here?': 'remote',
     'app kaam nahi kar raha, kya karu': 'report',
+    'how do I start a jam?': 'jam',
+    'can we listen together with my friends?': 'jam',
+    'dost ke saath gaana kaise sunu': 'jam',
+    'how do i scan the qr code': 'jam',
   };
   cases.forEach((ask, id) {
     test(ask, () => expect(howToFor(ask)?.id, id));
