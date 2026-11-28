@@ -70,8 +70,9 @@ const howTos = <String, HowTo>{
       'jam',
       'Start a Jam and listen together: open the player, tap the bar at the '
           'bottom, then Start a Jam › Jam. Send your friends the link (Copy '
-          'or Send next to it) or let them scan the QR: they tap the camera '
-          'in their Jam sheet, or just open the link. Everyone hears the same '
+          'or Send next to it) or let them scan the QR. To join: type the code in '
+          '"Have a code?" (same place) or tap the camera; you let them in when '
+          'they ask. Everyone hears the same '
           'song, and anyone can play, pause or skip. Tap "JAM · 2 listening" '
           'at the top of the player to leave.'),
   'report': HowTo(

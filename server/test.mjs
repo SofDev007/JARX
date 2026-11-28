@@ -394,11 +394,11 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   const made = (await call('POST', '/jam', { token: ra })).body;
   assert.match(made.code, /^[A-Z2-9]{6}$/);
   assert.equal(made.link, 'https://jarx.test/j/' + made.code);
-  assert.deepEqual(inits[0], ['jam:' + made.code, 'https://jam/init?host=r1']);
+  assert.deepEqual(inits[0], ['jam:' + made.code, 'https://jam/init?host=r1&name=Rem']);
   assert.equal((await call('GET', '/jam/' + made.code, { token: ra })).status, 426, 'websocket only');
 }
 
-// The Jam room: everyone follows one shared state.
+// The Jam room: the host lets people in; everyone follows one shared state.
 {
   const { JamRoom } = await import('./src/jam.js');
   const socks = [], store = new Map();
@@ -411,35 +411,69 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
     deserializeAttachment: () => structuredClone(att) }; };
   const room = new JamRoom(ctx);
   assert.equal((await room.fetch(new Request('https://jam/x?id=a'))).status, 404, 'no Jam yet');
-  await room.fetch(new Request('https://jam/init?host=u1', { method: 'POST' }));
+  await room.fetch(new Request('https://jam/init?host=u1&name=Arnav', { method: 'POST' }));
   const host = fakeWs(), guest = fakeWs();
   await room.join(host, 'ida', 'u1', 'Arnav');
-  await room.join(guest, 'idb', 'u2', 'Didi');
-  assert.deepEqual(guest.got[0].state, null, 'nothing playing yet');
-  assert.deepEqual(host.got.at(-1).members.map((m) => [m.name, m.host]), [['Arnav', true], ['Didi', false]]);
+  assert.equal(host.got[0].t, 'hello');
+  // Starting a Jam with the music paused keeps it paused.
   const t = (id) => ({ id, title: id });
-  await room.webSocketMessage(guest, JSON.stringify({ t: 'load', tracks: [t('a'), t('b'), t('c')], idx: 1, title: 'Mix' }));
+  await room.webSocketMessage(host, JSON.stringify({ t: 'load', tracks: [t('a'), t('b'), t('c')], idx: 1, playing: false, pos: 5000 }));
+  assert.deepEqual([host.got.at(-1).state.playing, host.got.at(-1).state.pos], [false, 5000]);
+  // Didi waits at the door until the host lets her in.
+  await room.join(guest, 'idb', 'u2', 'Didi');
+  assert.deepEqual(guest.got[0], { t: 'waiting', id: 'idb', host: 'Arnav' });
+  assert.deepEqual(host.got.at(-1), { t: 'request', id: 'idb', name: 'Didi' });
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'pause' }));
+  assert.equal(guest.got.length, 1, 'waiting: no songs, no say');
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'approve', id: 'idb' }));
+  assert.equal(guest.got.length, 1, 'only the host lets people in');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'approve', id: 'idb' }));
+  const hello = guest.got.find((m) => m.t === 'hello');
+  assert.equal(hello.admitted, true);
+  assert.equal(hello.state.tracks[1].id, 'b', 'she gets the Jam as it is');
+  assert.deepEqual(host.got.at(-1).members.map((m) => [m.name, m.host]), [['Arnav', true], ['Didi', false]]);
+  // Anyone in can change it; the sender follows the room too.
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'load', tracks: [t('a'), t('b'), t('c')], idx: 2, title: 'Mix' }));
   let s = host.got.at(-1);
   assert.equal(s.did, 'load'); assert.equal(s.by, 'Didi');
-  assert.deepEqual([s.state.idx, s.state.playing, s.state.pos, s.state.title], [1, true, 0, 'Mix']);
-  assert.deepEqual(guest.got.at(-1).state, s.state, 'the sender follows the room too');
+  assert.deepEqual([s.state.idx, s.state.playing, s.state.pos, s.state.title], [2, true, 0, 'Mix']);
+  assert.deepEqual(guest.got.at(-1).state, s.state);
   await room.webSocketMessage(host, JSON.stringify({ t: 'pause' }));
   assert.equal(guest.got.at(-1).state.playing, false);
   await room.webSocketMessage(host, JSON.stringify({ t: 'seek', pos: 90000 }));
   assert.equal(guest.got.at(-1).state.pos, 90000);
   await room.webSocketMessage(host, JSON.stringify({ t: 'prev' }));
-  assert.deepEqual([guest.got.at(-1).state.idx, guest.got.at(-1).state.pos], [1, 0], 'previous after 3 s restarts the song');
+  assert.deepEqual([guest.got.at(-1).state.idx, guest.got.at(-1).state.pos], [2, 0], 'previous after 3 s restarts the song');
   await room.webSocketMessage(host, JSON.stringify({ t: 'prev' }));
-  assert.equal(guest.got.at(-1).state.idx, 0, 'previous at the start goes back a song');
-  await room.webSocketMessage(host, JSON.stringify({ t: 'playNext', tracks: [t('x')] }));
-  assert.deepEqual(guest.got.at(-1).state.tracks.map((x) => x.id), ['a', 'x', 'b', 'c']);
-  await room.webSocketMessage(guest, JSON.stringify({ t: 'add', tracks: [t('z')] }));
-  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'x', 'b', 'c', 'z']);
+  assert.equal(guest.got.at(-1).state.idx, 1, 'previous at the start goes back a song');
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'playNext', tracks: [t('x')] }));
+  const q = guest.got.at(-1).state.tracks;
+  assert.deepEqual(q.map((x) => x.id), ['a', 'b', 'x', 'c']);
+  assert.equal(q[2].by, 'Didi', 'the Jam Queue says who added it');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'add', tracks: [t('z')] }));
+  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'b', 'x', 'c', 'z']);
+  // The queue changes without touching the song playing.
+  await room.webSocketMessage(host, JSON.stringify({ t: 'queue', tracks: [t('b'), t('z'), t('x')], idx: 0 }));
+  s = guest.got.at(-1).state;
+  assert.deepEqual([s.tracks.map((x) => x.id), s.idx, s.playing], [['b', 'z', 'x'], 0, true]);
+  const count = guest.got.length;
+  await room.webSocketMessage(host, JSON.stringify({ t: 'queue', tracks: [t('z')], idx: 0 }));
+  assert.equal(guest.got.length, count, 'a queue that drops the song playing is ignored');
   await room.webSocketMessage(guest, JSON.stringify({ t: 'next' }));
   assert.equal(host.got.at(-1).state.idx, 1);
-  await room.webSocketMessage(guest, JSON.stringify({ t: 'end' }));
+  // Someone the host doesn't let in.
+  const stranger = fakeWs();
+  await room.join(stranger, 'idc', 'u3', 'Rahul');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'deny', id: 'idc' }));
+  assert.deepEqual([stranger.got.at(-1).t, stranger.readyState], ['denied', 3]);
+  // Didi comes back: let in before, not asked again.
+  guest.readyState = 3; room.webSocketClose(guest);
+  const again = fakeWs();
+  await room.join(again, 'idb2', 'u2', 'Didi');
+  assert.equal(again.got[0].t, 'hello');
+  await room.webSocketMessage(again, JSON.stringify({ t: 'end' }));
   assert.equal(host.readyState, 1, 'only who started it ends the Jam');
-  await room.webSocketMessage(guest, JSON.stringify({ t: 'leave' }));
+  await room.webSocketMessage(again, JSON.stringify({ t: 'leave' }));
   assert.deepEqual(host.got.at(-1).members.map((m) => m.name), ['Arnav'], 'a guest leaves');
   await room.webSocketMessage(host, JSON.stringify({ t: 'end' }));
   assert.equal(host.got.at(-1).t, 'ended');

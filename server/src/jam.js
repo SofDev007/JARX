@@ -1,10 +1,12 @@
 // Jam: listen together. One Durable Object per Jam holds a WebSocket per
 // phone in it (any JARX account, up to 8) and the Jam's shared state: the
-// queue, the song playing, play/pause and where it is. Every action from any
-// phone (play, pause, seek, next, previous, start a list, add to the queue)
-// goes to the room, which updates the state and tells every phone; each
-// phone (the sender too) follows the room. Who started it can end it for
-// everyone. Links: <server>/j/<code> opens JARX (Android app link) or a page.
+// queue (the Jam Queue), the song playing, play/pause and where it is. Every
+// action from any phone (play, pause, seek, next, previous, start a list, add
+// to or change the queue) goes to the room, which updates the state and tells
+// every phone; each phone (the sender too) follows the room. Whoever started
+// the Jam lets people in (they wait until then; once let in, an account
+// isn't asked again) and can end it for everyone.
+// Links: <server>/j/<code> opens JARX (Android app link) or a page.
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_PHONES = 8;
@@ -22,11 +24,12 @@ export async function create(req, env, user) {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   const code = [...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
   await env.JAM.get(env.JAM.idFromName(code)).fetch(new Request(
-    `https://jam/init?host=${encodeURIComponent(user.id)}`, { method: 'POST' }));
+    `https://jam/init?host=${encodeURIComponent(user.id)}&name=${encodeURIComponent(firstName(user))}`,
+    { method: 'POST' }));
   return Response.json({ code, link: `${new URL(req.url).origin}/j/${code}` });
 }
 
-/** GET /jam/<code> (WebSocket): join the Jam. */
+/** GET /jam/<code> (WebSocket): join the Jam (or ask to). */
 export async function join(req, env, user, code) {
   if (req.headers.get('upgrade') !== 'websocket') return Response.json({ error: 'websocket_only' }, { status: 426 });
   if (!env.JAM) return Response.json({ error: 'not_ready' }, { status: 503 });
@@ -47,6 +50,7 @@ export class JamRoom {
     const url = new URL(req.url);
     if (url.pathname === '/init') {
       await this.ctx.storage.put('host', url.searchParams.get('host'));
+      await this.ctx.storage.put('hostName', str(url.searchParams.get('name'), 40) || 'Someone');
       return new Response('ok');
     }
     const q = url.searchParams;
@@ -62,10 +66,25 @@ export class JamRoom {
 
   async join(ws, id, uid, name) {
     for (const old of this.ctx.getWebSockets(id)) old.close(4000, 'replaced');
-    const host = await this.ctx.storage.get('host');
+    const isHost = uid === (await this.ctx.storage.get('host'));
+    const pending = !isHost && !(await this.ctx.storage.get('ok:' + uid));
     this.ctx.acceptWebSocket(ws, [id]);
-    ws.serializeAttachment({ id, name: str(name, 40) || 'Someone', host: uid === host });
-    ws.send(JSON.stringify({ t: 'hello', id, now: Date.now(), state: await this.state() }));
+    const me = { id, uid, name: str(name, 40) || 'Someone', host: isHost, pending };
+    ws.serializeAttachment(me);
+    if (pending) {
+      // Waits until the host lets them in.
+      ws.send(JSON.stringify({ t: 'waiting', id, host: await this.ctx.storage.get('hostName') }));
+      this.toHost({ t: 'request', id, name: me.name });
+      return;
+    }
+    await this.welcome(ws);
+    // The host (back): who's waiting.
+    if (isHost) for (const p of this.pending()) send(ws, JSON.stringify({ t: 'request', id: p.id, name: p.name }));
+  }
+
+  async welcome(ws, admitted = false) {
+    send(ws, JSON.stringify({ t: 'hello', id: ws.deserializeAttachment().id, admitted, now: Date.now(),
+      state: (await this.ctx.storage.get('state')) ?? null }));
     this.members();
   }
 
@@ -73,8 +92,18 @@ export class JamRoom {
     return this.ctx.getWebSockets().filter((ws) => ws !== gone && ws.readyState === 1);
   }
 
-  async state() {
-    return (await this.ctx.storage.get('state')) ?? null;
+  /** In the Jam (let in), and waiting at the door. */
+  inside(gone) {
+    return this.open(gone).filter((ws) => !ws.deserializeAttachment().pending);
+  }
+
+  pending(gone) {
+    return this.open(gone).map((ws) => ws.deserializeAttachment()).filter((a) => a.pending);
+  }
+
+  toHost(msg) {
+    const s = JSON.stringify(msg);
+    for (const ws of this.inside()) if (ws.deserializeAttachment().host) send(ws, s);
   }
 
   /** Where the song is now. */
@@ -87,20 +116,31 @@ export class JamRoom {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     const me = ws.deserializeAttachment();
-    if (m.t === 'end' && me.host) return this.end();
     if (m.t === 'leave') {
       ws.close(1000, 'left');
-      return this.members(ws);
+      return me.pending ? this.toHost({ t: 'requestGone', id: me.id }) : this.members(ws);
     }
+    if (me.pending) return;
+    if (me.host && (m.t === 'approve' || m.t === 'deny')) return this.answer(m.t, str(m.id, 40));
+    if (m.t === 'end' && me.host) return this.end();
     const now = Date.now();
-    const old = await this.state();
+    const old = (await this.ctx.storage.get('state')) ?? null;
     let s = null;
     switch (m.t) {
       case 'load': {
         const tracks = tracksOf(m.tracks).slice(0, MAX_TRACKS);
         if (!tracks.length) return;
+        // Starting a Jam keeps what the phone was doing (paused stays paused).
         s = { tracks, idx: Math.min(num(m.idx), tracks.length - 1), title: str(m.title, 80),
-          playing: true, pos: num(m.pos), at: now };
+          playing: m.playing !== false, pos: num(m.pos), at: now };
+        break;
+      }
+      case 'queue': {
+        // The Jam Queue changed (removed or moved songs): same song, same moment.
+        const tracks = tracksOf(m.tracks).slice(0, MAX_TRACKS);
+        const idx = num(m.idx);
+        if (!old || !tracks[idx] || tracks[idx].id !== old.tracks[old.idx]?.id) return;
+        s = { ...old, tracks, idx };
         break;
       }
       case 'play':
@@ -125,7 +165,8 @@ export class JamRoom {
       case 'add':
       case 'playNext': {
         if (!old) return;
-        const add = tracksOf(m.tracks);
+        // Who added it shows in the Jam Queue.
+        const add = tracksOf(m.tracks).map((t) => ({ ...t, by: me.name }));
         const tracks = m.t === 'add'
           ? [...old.tracks, ...add]
           : [...old.tracks.slice(0, old.idx + 1), ...add, ...old.tracks.slice(old.idx + 1)];
@@ -139,25 +180,52 @@ export class JamRoom {
     this.send({ t: 'state', state: s, by: me.name, byId: me.id, did: m.t, now });
   }
 
+  /** The host lets someone in (remembered for that account) or not. */
+  async answer(how, id) {
+    const ws = this.ctx.getWebSockets(id)[0];
+    if (!ws) return;
+    const a = ws.deserializeAttachment();
+    if (!a.pending) return;
+    if (how === 'deny') {
+      send(ws, JSON.stringify({ t: 'denied' }));
+      ws.close(1000, 'denied');
+      return;
+    }
+    await this.ctx.storage.put('ok:' + a.uid, true);
+    ws.serializeAttachment({ ...a, pending: false });
+    await this.welcome(ws, true);
+  }
+
   async end() {
-    this.send({ t: 'ended' });
-    for (const ws of this.open()) ws.close(1000, 'ended');
+    for (const ws of this.open()) {
+      send(ws, JSON.stringify({ t: 'ended' }));
+      ws.close(1000, 'ended');
+    }
     await this.ctx.storage.deleteAll();
   }
 
-  webSocketClose(ws) { this.members(ws); }
-  webSocketError(ws) { this.members(ws); }
+  webSocketClose(ws) { this.closed(ws); }
+  webSocketError(ws) { this.closed(ws); }
+
+  closed(ws) {
+    const a = ws.deserializeAttachment();
+    if (a?.pending) this.toHost({ t: 'requestGone', id: a.id });
+    else this.members(ws);
+  }
 
   members(gone) {
-    this.send({ t: 'members', members: this.open(gone).map((ws) => ws.deserializeAttachment()) }, gone);
+    this.send({ t: 'members', members: this.inside(gone).map((ws) => ws.deserializeAttachment()) }, gone);
   }
 
+  /** To everyone let in. */
   send(msg, gone) {
     const s = JSON.stringify(msg);
-    for (const ws of this.open(gone)) {
-      try { ws.send(s); } catch { /* closing */ }
-    }
+    for (const ws of this.inside(gone)) send(ws, s);
   }
+}
+
+function send(ws, msg) {
+  try { ws.send(msg); } catch { /* closing */ }
 }
 
 /** GET /j/<code>: what a Jam link opens when JARX doesn't (no app, or a

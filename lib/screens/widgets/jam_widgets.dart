@@ -158,11 +158,9 @@ class _JamSheet extends StatelessWidget {
                     child: Column(children: [
                       _section('OR LET THEM SCAN', center: true),
                       _QrCode(jam.link),
-                      const SizedBox(height: 8),
-                      Text('Open JARX › Jam › 📷 and point at this code',
-                          style: TextStyle(color: _muted, fontSize: 11.5)),
                     ]),
                   ),
+                  const _JamQueue(),
                 ],
                 const SizedBox(height: 16),
                 Row(children: [
@@ -437,15 +435,79 @@ class _QrPainter extends CustomPainter {
   bool shouldRepaint(_QrPainter old) => old.qr != qr;
 }
 
-/// In "Playing on", above the other phones: "Start a Jam", or the Jam
-/// you're in.
+/// The Jam Queue in the Jam sheet: what's playing and the next songs
+/// (everyone's, with who added them). Tap one to play it for everyone.
+class _JamQueue extends StatelessWidget {
+  const _JamQueue();
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<Map<String, dynamic>?>(
+        valueListenable: JamSession.instance.room,
+        builder: (context, s, _) {
+          final tracks = (s?['tracks'] as List? ?? const []).cast<Map>();
+          final idx = (s?['idx'] as num?)?.toInt() ?? 0;
+          if (tracks.isEmpty) return const SizedBox.shrink();
+          final shown = tracks.skip(idx).take(6).toList();
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _JamSheet._section(
+                'JAM QUEUE · ${tracks.length - idx} ${tracks.length - idx == 1 ? 'song' : 'songs'}'),
+            for (final (i, t) in shown.indexed)
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: i == 0
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        JamSession.instance.playAt(idx + i);
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(children: [
+                    SizedBox(
+                      width: 22,
+                      child: i == 0
+                          ? const Icon(Icons.graphic_eq_rounded,
+                              color: _pink, size: 17)
+                          : Text('$i',
+                              style: TextStyle(color: _muted, fontSize: 12)),
+                    ),
+                    Expanded(
+                      child: Text('${t['title']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: i == 0 ? _pink : _txt,
+                              fontSize: 13.5,
+                              fontWeight:
+                                  i == 0 ? FontWeight.w700 : FontWeight.w500)),
+                    ),
+                    if (t['by'] != null)
+                      Text('  added by ${t['by']}',
+                          style: TextStyle(color: _muted, fontSize: 11)),
+                  ]),
+                ),
+              ),
+          ]);
+        },
+      );
+}
+
+/// In "Playing on", above the other phones: "Start a Jam" (and a box to
+/// type a friend's Jam code), or the Jam you're in.
 class JamCard extends StatelessWidget {
   const JamCard({super.key});
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String?>(
         valueListenable: JamSession.instance.code,
-        builder: (context, code, _) => Container(
+        builder: (context, code, _) => Column(children: [
+          _card(context, code),
+          if (code == null) const _CodeBox(),
+        ]),
+      );
+
+  Widget _card(BuildContext context, String? code) => Container(
           margin: const EdgeInsets.only(top: 14),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -500,7 +562,106 @@ class JamCard extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
           ]),
-        ),
+        );
+}
+
+/// "Have a code?": type a friend's Jam code (or scan it) to join.
+class _CodeBox extends StatefulWidget {
+  const _CodeBox();
+
+  @override
+  State<_CodeBox> createState() => _CodeBoxState();
+}
+
+class _CodeBoxState extends State<_CodeBox> {
+  final _text = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _join() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final err = await JamSession.instance.joinCode(_text.text);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err != null) {
+      SnackbarService.showMessage(err);
+    } else {
+      // The "waiting to be let in" card takes over.
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _text,
+              maxLength: 6,
+              textCapitalization: TextCapitalization.characters,
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _join(),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp('[a-zA-Z0-9]')),
+              ],
+              style: const TextStyle(
+                  color: _txt,
+                  fontSize: 15,
+                  letterSpacing: 3,
+                  fontWeight: FontWeight.w700),
+              decoration: InputDecoration(
+                counterText: '',
+                isDense: true,
+                hintText: 'Have a code? e.g. K7Q2PX',
+                hintStyle: TextStyle(
+                    color: _muted, fontSize: 13, letterSpacing: 0.3),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.06),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFF4A3D52))),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFF4A3D52))),
+                focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: _blue)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _busy
+              ? const SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Padding(
+                      padding: EdgeInsets.all(8),
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.4, color: _pink)))
+              : _Square(
+                  icon: Icons.login_rounded,
+                  tooltip: 'Join',
+                  filled: true,
+                  onTap: _join),
+          const SizedBox(width: 6),
+          _Square(
+            icon: Icons.photo_camera_rounded,
+            tooltip: "Scan a friend's Jam code",
+            onTap: () {
+              Navigator.pop(context);
+              JamSession.instance.scan();
+            },
+          ),
+        ]),
       );
 }
 

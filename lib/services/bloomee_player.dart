@@ -1329,13 +1329,22 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     final wasPlaying = index == _queueManager.currentIndex;
     final wasLast = index == _queueManager.length - 1;
     _queueManager.removeTrackAt(index);
-    if (!wasPlaying) return;
+    if (!wasPlaying) {
+      // In a Jam: the Jam Queue changes for everyone.
+      JamSession.instance
+          .syncQueue(_queueManager.tracks, _queueManager.currentIndex);
+      return;
+    }
     if (wasLast || _queueManager.length == 0) return stop();
     await skipToQueueItem(_queueManager.currentIndex);
   }
 
-  Future<void> moveQueueItem(int oldIndex, int newIndex) async =>
-      _queueManager.moveTrack(oldIndex, newIndex);
+  Future<void> moveQueueItem(int oldIndex, int newIndex) async {
+    _queueManager.moveTrack(oldIndex, newIndex);
+    // In a Jam: the Jam Queue changes for everyone.
+    JamSession.instance
+        .syncQueue(_queueManager.tracks, _queueManager.currentIndex);
+  }
 
   void clearQueue() {
     _clearPreloadedMarker();

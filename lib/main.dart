@@ -3,6 +3,7 @@ import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/remote_control.dart';
 import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/services/jam.dart';
+import 'package:Bloomee/screens/widgets/jam_overlay.dart';
 import 'package:Bloomee/screens/screen/account/account_gate.dart';
 import 'dart:async';
 import 'dart:io' as io;
@@ -538,7 +539,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                         ],
                         child: GlobalEventListener(
                           navigatorKey: GlobalRoutes.globalRouterKey,
-                          child: child!,
+                          // Jam's moments (waiting, let in, requests) over
+                          // every screen.
+                          child: JamOverlayHost(child: child!),
                         ),
                       ),
                       scaffoldMessengerKey: SnackbarService.messengerKey,

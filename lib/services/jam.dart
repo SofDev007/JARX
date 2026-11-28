@@ -1,9 +1,10 @@
 // Jam: listen together (server/src/jam.js). Every phone in a Jam keeps a
 // WebSocket to the Jam's room. What anyone does in the player (play, pause,
-// seek, next, previous, start a song or list, add to the queue) goes to the
-// room instead of being done here (BloomeeMusicPlayer asks [send]); the room
-// tells every phone the new state, and each one, this one too, follows it:
-// same queue, same song, same moment (within 2 s).
+// seek, next, previous, start a song or list, add to or change the queue)
+// goes to the room instead of being done here (BloomeeMusicPlayer asks
+// [send]); the room tells every phone the new state, and each one, this one
+// too, follows it: same Jam Queue, same song, same moment (within 2 s).
+// Joining, you wait until whoever started the Jam lets you in.
 
 import 'dart:async';
 import 'dart:convert';
@@ -24,6 +25,26 @@ class JamMember {
   final bool host;
 }
 
+enum JamStatus { none, waiting, inJam }
+
+/// For the animations: let in, turned away, someone at the door.
+sealed class JamEvent {
+  const JamEvent();
+}
+
+class JamAdmitted extends JamEvent {
+  const JamAdmitted();
+}
+
+class JamDenied extends JamEvent {
+  const JamDenied();
+}
+
+class JamRequest extends JamEvent {
+  const JamRequest(this.member);
+  final JamMember member;
+}
+
 /// The Jam code in a link or a scanned QR: ".../j/K7Q2PX" or
 /// "jarx://jam/K7Q2PX".
 String? jamCodeIn(String text) => RegExp(r'(?:/j/|jarx://jam/)([A-Za-z2-9]{6})\b')
@@ -36,9 +57,23 @@ class JamSession {
   static final instance = JamSession._();
   static const _app = MethodChannel('jarx/app');
 
-  /// The Jam this phone is in (its code), or null.
+  /// The Jam this phone is in, or asked to join (its code), or null.
   final code = ValueNotifier<String?>(null);
+  final status = ValueNotifier(JamStatus.none);
   final members = ValueNotifier<List<JamMember>>(const []);
+
+  /// People waiting for this phone (the host) to let them in.
+  final requests = ValueNotifier<List<JamMember>>(const []);
+
+  /// The Jam's state as the room sent it: the Jam Queue ('tracks', with
+  /// 'by' on added songs), 'idx', 'playing'.
+  final room = ValueNotifier<Map<String, dynamic>?>(null);
+
+  /// Who started the Jam (shown while waiting to be let in).
+  String hostName = '';
+  final _events = StreamController<JamEvent>.broadcast();
+  Stream<JamEvent> get events => _events.stream;
+  bool get inJam => status.value == JamStatus.inJam;
 
   String get link => '$jarxServer/j/${code.value ?? ''}';
   String? _myId;
@@ -61,13 +96,13 @@ class JamSession {
   /// room. False when not in a Jam (the player does it itself).
   bool send(String cmd, [Map<String, Object?> args = const {}]) {
     final ws = _ws;
-    if (ws == null || _following) return false;
+    if (ws == null || _following || !inJam) return false;
     ws.add(jsonEncode({...args, 't': cmd}));
     return true;
   }
 
   bool sendQueue(List<Track> tracks, int idx, String title) {
-    if (_ws == null || _following || tracks.isEmpty) return false;
+    if (_ws == null || _following || !inJam || tracks.isEmpty) return false;
     // ponytail: 150 songs around the one to play (message size).
     final start = max(0, idx - 30);
     return send('load', {
@@ -79,6 +114,34 @@ class JamSession {
 
   bool sendTracks(String cmd, List<Track> tracks) =>
       send(cmd, {'tracks': [for (final t in tracks.take(50)) _json(t)]});
+
+  /// The Jam Queue was changed here (a song removed or moved): everyone
+  /// gets the new list; the song playing doesn't change.
+  void syncQueue(List<Track> tracks, int idx) {
+    if (tracks.isEmpty) return;
+    final start = max(0, idx - 30);
+    send('queue', {
+      'idx': idx - start,
+      'tracks': [for (final t in tracks.skip(start).take(150)) _json(t)],
+    });
+  }
+
+  /// Plays song [i] of the Jam Queue, for everyone.
+  void playAt(int i) {
+    final s = room.value;
+    final tracks = s?['tracks'] as List?;
+    if (s == null || tracks == null || i < 0 || i >= tracks.length) return;
+    send('load', {'tracks': tracks, 'idx': i, 'title': s['title'] ?? ''});
+  }
+
+  /// The host lets [m] in, or not.
+  void answer(JamMember m, {required bool letIn}) {
+    _ws?.add(jsonEncode({'t': letIn ? 'approve' : 'deny', 'id': m.id}));
+    requests.value = [
+      for (final r in requests.value)
+        if (r.id != m.id) r
+    ];
+  }
 
   static Map<String, dynamic> _json(Track t) => trackToJson(t)..remove('lyrics');
 
@@ -94,20 +157,25 @@ class JamSession {
     final jamCode = (jsonDecode(r.body) as Map)['code'] as String;
     final err = await join(jamCode, starting: true);
     if (err != null) return err;
+    // The host is let in at once: wait for the room's hello.
+    for (var i = 0; i < 50 && !inJam; i++) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
     // The song playing now becomes the Jam's first song, where it is.
     final p = _player;
     if (p != null && p.queueTracks.isNotEmpty) {
       final i = p.currentQueueIndex.clamp(0, p.queueTracks.length - 1);
       final start = max(0, i - 30);
+      // As it is: paused stays paused (nothing starts on its own).
       send('load', {
         'title': p.queueTitle.valueOrNull ?? '',
         'idx': i - start,
         'pos': p.engine.position.inMilliseconds,
+        'playing': p.engine.playing,
         'tracks': [
           for (final t in p.queueTracks.skip(start).take(150)) _json(t)
         ],
       });
-      if (!p.engine.playing) send('pause');
     }
     return null;
   }
@@ -122,6 +190,7 @@ class JamSession {
     _ws = ws..pingInterval = const Duration(seconds: 45);
     _startedHere = starting;
     code.value = jamCode;
+    status.value = JamStatus.waiting;
     ws.listen(_onMessage,
         onDone: () => _gone(ws), onError: (_) => _gone(ws), cancelOnError: true);
     _drift = Timer.periodic(const Duration(seconds: 10), (_) => _keepInStep());
@@ -150,7 +219,10 @@ class JamSession {
     _state = null;
     _startedHere = false;
     code.value = null;
+    status.value = JamStatus.none;
     members.value = const [];
+    requests.value = const [];
+    room.value = null;
   }
 
   // ─── Links and the camera ────────────────────────────────────────────────
@@ -183,7 +255,16 @@ class JamSession {
     if (c == null) return;
     HapticFeedback.mediumImpact();
     final err = await join(c);
-    SnackbarService.showMessage(err ?? 'You joined the Jam');
+    if (err != null) SnackbarService.showMessage(err);
+  }
+
+  /// Joins the Jam with the code typed in (6 letters/digits).
+  Future<String?> joinCode(String typed) {
+    final c = typed.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z2-9]{6}$').hasMatch(c)) {
+      return Future.value('A Jam code is 6 letters and numbers');
+    }
+    return join(c);
   }
 
   // ─── Following the room ──────────────────────────────────────────────────
@@ -200,10 +281,30 @@ class JamSession {
       _clockOffset = now.toInt() - DateTime.now().millisecondsSinceEpoch;
     }
     switch (m['t']) {
+      case 'waiting':
+        _myId = m['id'] as String?;
+        hostName = '${m['host'] ?? ''}';
+        status.value = JamStatus.waiting;
       case 'hello':
         _myId = m['id'] as String?;
+        status.value = JamStatus.inJam;
+        if (m['admitted'] == true) _events.add(const JamAdmitted());
         final s = m['state'];
         if (s is Map<String, dynamic>) _follow(s);
+      case 'request':
+        final r = JamMember('${m['id']}', '${m['name']}');
+        if (requests.value.any((x) => x.id == r.id)) return;
+        requests.value = [...requests.value, r];
+        HapticFeedback.mediumImpact();
+        _events.add(JamRequest(r));
+      case 'requestGone':
+        requests.value = [
+          for (final r in requests.value)
+            if (r.id != m['id']) r
+        ];
+      case 'denied':
+        _clear();
+        _events.add(const JamDenied());
       case 'members':
         members.value = [
           for (final x in (m['members'] as List? ?? const []))
@@ -252,6 +353,7 @@ class JamSession {
 
   Future<void> _follow(Map<String, dynamic> s) async {
     _state = s;
+    room.value = s;
     final p = _player;
     if (p == null) return;
     final tracks = [
@@ -266,10 +368,11 @@ class JamSession {
     _following = true;
     try {
       final mine = p.queueTracks;
-      final cur = mine.isEmpty
-          ? null
-          : mine[p.currentQueueIndex.clamp(0, mine.length - 1)];
-      if (cur?.id != tracks[idx].id) {
+      // The song actually playing here. (Not the queue's current one: picking
+      // a song moves that at once, before the room answers, and the phone
+      // that picked it kept playing the old song.)
+      final playingId = p.mediaItem.valueOrNull?.id;
+      if (playingId != tracks[idx].id) {
         await p.playTracksAt(tracks, idx,
             title: '${s['title'] ?? 'Jam'}',
             position: at > 1500 ? Duration(milliseconds: at) : null);

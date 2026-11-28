@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 29 Nov 2026 (build 57 built).
+Last updated: 29 Nov 2026 (build 58 built).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -61,7 +61,7 @@ Server work alongside: bans survive account deletion, phone cap checked inside
 the write, AI report cap (20 a day per person), only the owner's sign-in can
 be the admin page.
 
-## Builds 45–57: queue, player, Jarvix, game, phone control
+## Builds 45–58: queue, player, Jarvix, game, phone control
 
 Build 45 was installed for testing but never released; 46–49 were test
 rounds on the phone. Builds 50–53 were released as compulsory updates.
@@ -77,6 +77,7 @@ rounds on the phone. Builds 50–53 were released as compulsory updates.
 | 55 | 2.2.10 | Full-screen video: double-tap ±10 s, the next song's own video, queue beside the video |
 | 56 | 2.2.11 | Songs vs videos (Your corner "Top watched videos", suggestions kept apart), YouTube results with their own 16:9 picture + length + Music/Video tag, "YouTube Video" → "YouTube", smoother music video (seek follows at once, less stutter); plugin ytvideo v7 |
 | 57 | 2.2.12 | Jam: listen together (any accounts, up to 8 phones) with link + QR + scan; video keeps playing under the notification panel |
+| 58 | 2.3.2 | Jam: host lets people in (animated request/waiting/joined), join by typing the code, shared Jam Queue (Up Next = "Jam Queue", queue edits shared, who added what), no autoplay when starting a Jam; fix: the phone that picked a song kept the old one |
 
 ## How phone control works (54)
 
@@ -136,7 +137,7 @@ action (load, play, pause, seek, next, prev, add, playNext) changes it and is
 sent to every phone, the sender too. `lib/services/jam.dart` (JamSession)
 sends the player's actions there (BloomeeMusicPlayer `_away*`, shared with
 54's Control mode) and follows the room (same song, play/pause, within 2 s;
-checked again every 10 s). Links: `<server>/j/<code>` (Android app link,
+checked again every 10 s). From 58: a joiner waits ('pending') until the host approves (remembered per account as `ok:<uid>`); the phone compares the room's song with the song actually playing (`mediaItem`), not the queue's current one; 'queue' messages change the Jam Queue without touching playback; added songs carry `by`. Links: `<server>/j/<code>` (Android app link,
 verified by `/.well-known/assetlinks.json`; `jarx://jam/<code>` as a
 fallback); the QR is drawn with the `qr` package; the camera is Google's code
 scanner (Play services, no camera permission).
