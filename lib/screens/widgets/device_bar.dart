@@ -1,13 +1,14 @@
 // The player's device bar ("THIS PHONE · realme 5 Pro", or the Bluetooth
-// headphones' name) and the "Playing on" sheet it opens. The sheet keeps a
-// lists the user's other phones with JARX open, to control them from here
-// (services/remote_control.dart).
+// headphones' name) and the "Playing on" sheet it opens: this phone's output
+// and volume, then the user's other phones with JARX open, to control them
+// from here (services/remote_control.dart).
 
 import 'dart:async';
 import 'dart:io';
 
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/services/account/account.dart';
+import 'package:Bloomee/screens/widgets/remote_widgets.dart';
 import 'package:Bloomee/services/remote_control.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,12 +31,6 @@ class AudioOutput {
     } catch (_) {
       return const AudioOutput('phone', 'This phone', '');
     }
-  }
-
-  static Future<void> openPicker() async {
-    try {
-      await _channel.invokeMethod('outputPicker');
-    } catch (_) {}
   }
 
   bool get onPhone => kind == 'phone';
@@ -155,11 +150,12 @@ class _DeviceBarState extends State<DeviceBar> with WidgetsBindingObserver {
   }
 }
 
-/// "Playing on": the current output, the phone's speaker, Android's
-/// output picker, and the user's other phones.
+/// "Playing on": where this phone's sound goes and its volume, then the
+/// user's other phones with JARX open (remote_widgets.dart).
 Future<void> showDevicesSheet(BuildContext context) async {
   RemoteControl.instance.wake();
   final out = await AudioOutput.now();
+  final vol = await MediaVolume.get() ?? 0;
   if (!context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
@@ -169,39 +165,26 @@ Future<void> showDevicesSheet(BuildContext context) async {
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Playing on',
-                style: TextStyle(
-                    color: Default_Theme.primaryColor1,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700)),
-            const SizedBox(height: 14),
-            _NowCard(out),
-            const _Section('ON THIS PHONE'),
-            if (!out.onPhone)
-              _Row(
-                icon: Icons.smartphone_rounded,
-                title: 'Phone speaker',
-                sub: out.phone,
-                note: 'Disconnect ${out.name} to switch back',
-              ),
-            _Row(
-              icon: Icons.bluetooth_rounded,
-              title: 'Switch speaker or headphones',
-              sub: "Opens Android's Bluetooth and output picker",
-              onTap: () {
-                Navigator.pop(context);
-                AudioOutput.openPicker();
-              },
-            ),
-            const _Section('YOUR OTHER DEVICES'),
-            const _OtherPhones(),
-          ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Playing on',
+                  style: TextStyle(
+                      color: Default_Theme.primaryColor1,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(height: 14),
+              _NowCard(out, vol),
+              const _Section('YOUR OTHER PHONES'),
+              const _OtherPhones(),
+            ],
+          ),
         ),
       ),
     ),
@@ -209,19 +192,21 @@ Future<void> showDevicesSheet(BuildContext context) async {
 }
 
 class _NowCard extends StatelessWidget {
-  const _NowCard(this.out);
+  const _NowCard(this.out, this.vol);
   final AudioOutput out;
+  final int vol;
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
           color: Default_Theme.accentColor2.withValues(alpha: 0.12),
           border: Border.all(
               color: Default_Theme.accentColor2.withValues(alpha: 0.45)),
         ),
-        child: Row(children: [
+        child: Column(children: [
+          Row(children: [
           Container(
             width: 42,
             height: 42,
@@ -260,6 +245,10 @@ class _NowCard extends StatelessWidget {
           const Icon(Icons.graphic_eq_rounded,
               color: Default_Theme.accentColor2),
         ]),
+          const SizedBox(height: 10),
+          // This phone's media volume (the same as its volume buttons).
+          VolumeSlider(percent: vol, onDone: MediaVolume.set),
+        ]),
       );
 }
 
@@ -283,19 +272,12 @@ class _Row extends StatelessWidget {
   const _Row(
       {required this.icon,
       required this.title,
-      required this.sub,
-      this.note,
-      this.onTap});
+      required this.sub});
   final IconData icon;
   final String title, sub;
-  final String? note;
-  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
+  Widget build(BuildContext context) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
           child: Row(children: [
             Container(
@@ -317,7 +299,7 @@ class _Row extends StatelessWidget {
                           color: Default_Theme.primaryColor1,
                           fontSize: 14,
                           fontWeight: FontWeight.w600)),
-                  Text(note ?? sub,
+                  Text(sub,
                       style: TextStyle(
                           color:
                               Default_Theme.primaryColor2.withValues(alpha: 0.6),
@@ -326,12 +308,10 @@ class _Row extends StatelessWidget {
               ),
             ),
           ]),
-        ),
       );
 }
 
-/// The other phones signed in to this account that have JARX open: what
-/// each plays, with previous / play-pause / next.
+/// The other phones signed in to this account that have JARX open.
 class _OtherPhones extends StatelessWidget {
   const _OtherPhones();
 
@@ -350,60 +330,7 @@ class _OtherPhones extends StatelessWidget {
                   : 'Sign in to control JARX on your other phones',
             );
           }
-          return Column(children: [
-            for (final d in phones)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(children: [
-                  Expanded(
-                    child: _Row(
-                      icon: Icons.smartphone_rounded,
-                      title: d.name,
-                      sub: d.title.isEmpty
-                          ? 'Nothing playing'
-                          : [
-                              if (!d.playing) 'Paused',
-                              d.title,
-                              if (d.artist.isNotEmpty) d.artist
-                            ].join(' · '),
-                    ),
-                  ),
-                  if (d.title.isNotEmpty) ...[
-                    _Btn(Icons.skip_previous_rounded, 'Previous on ${d.name}',
-                        () => RemoteControl.instance.send(d, 'prev')),
-                    _Btn(
-                        d.playing
-                            ? Icons.pause_circle_filled_rounded
-                            : Icons.play_circle_fill_rounded,
-                        '${d.playing ? 'Pause' : 'Play'} on ${d.name}',
-                        () => RemoteControl.instance
-                            .send(d, d.playing ? 'pause' : 'play'),
-                        size: 38),
-                    _Btn(Icons.skip_next_rounded, 'Next on ${d.name}',
-                        () => RemoteControl.instance.send(d, 'next')),
-                  ],
-                ]),
-              ),
-          ]);
-        },
-      );
-}
-
-class _Btn extends StatelessWidget {
-  const _Btn(this.icon, this.tooltip, this.onTap, {this.size = 26});
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-        tooltip: tooltip,
-        visualDensity: VisualDensity.compact,
-        icon: Icon(icon, size: size, color: Default_Theme.primaryColor1),
-        onPressed: () {
-          HapticFeedback.selectionClick();
-          onTap();
+          return Column(children: [for (final d in phones) RemotePhoneCard(d)]);
         },
       );
 }

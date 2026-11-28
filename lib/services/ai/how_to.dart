@@ -62,8 +62,10 @@ const howTos = <String, HowTo>{
       'remote',
       'Sign in with the same Google account on both phones and open JARX on '
           'both. On this phone open the player and tap the bar at the bottom '
-          '(THIS PHONE …). Under Your other devices you see the other phone '
-          'and its song: tap ⏮, ⏯ or ⏭ to control it.'),
+          '(THIS PHONE …). Under Your other phones you see each phone and its '
+          'song: tap ⏮, ⏯ or ⏭, drag the bar to seek, or slide its volume. '
+          'Tap Control ▸ and everything you play plays on that phone; Move '
+          'music here brings its song to this phone.'),
   'report': HowTo(
       'report',
       'Open Settings › Report a problem, write what went wrong and tap Send. '

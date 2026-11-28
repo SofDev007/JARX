@@ -338,27 +338,43 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
 // The object: phones see each other's songs; a command reaches only its phone.
 {
   const { Remote } = await import('./src/remote.js');
-  const socks = [];
+  const socks = [], store = new Map();
   const ctx = { acceptWebSocket: (ws, tags) => { ws.tags = tags; socks.push(ws); },
-    getWebSockets: (tag) => socks.filter((w) => w.readyState === 1 && (!tag || w.tags.includes(tag))) };
+    getWebSockets: (tag) => socks.filter((w) => w.readyState === 1 && (!tag || w.tags.includes(tag))),
+    storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); } } };
   const fakeWs = () => { let att; return { readyState: 1, got: [], send(m) { this.got.push(JSON.parse(m)); },
     close() { this.readyState = 3; }, serializeAttachment: (a) => { att = structuredClone(a); },
     deserializeAttachment: () => structuredClone(att) }; };
   const obj = new Remote(ctx), a = fakeWs(), b = fakeWs();
-  obj.join(a, 'ida', 'Phone A'); obj.join(b, 'idb', 'Phone B');
+  await obj.join(a, 'ida', 'realme 5 Pro'); await obj.join(b, 'idb', 'CPH2641');
   assert.deepEqual(a.got[0], { t: 'hello', id: 'ida' });
-  obj.webSocketMessage(a, JSON.stringify({ t: 'state', state: { title: 'Kesariya', artist: 'Arijit', playing: true, junk: 'x'.repeat(50) } }));
-  const seen = b.got.at(-1).devices.find((d) => d.id === 'ida');
-  assert.deepEqual(seen.state, { title: 'Kesariya', artist: 'Arijit', art: '', playing: true });
-  obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'pause' }));
-  assert.deepEqual(a.got.at(-1), { t: 'cmd', cmd: 'pause', from: 'Phone B' });
+  await obj.webSocketMessage(a, JSON.stringify({ t: 'state', state: {
+    title: 'Kesariya', artist: 'Arijit', playing: true, pos: 102000, dur: 268000, vol: 70, junk: 'x'.repeat(50) } }));
+  const list = b.got.at(-1);
+  assert.equal(typeof list.now, 'number', 'the server clock comes with the list');
+  const seen = list.devices.find((d) => d.id === 'ida');
+  assert.equal(typeof seen.state.at, 'number');
+  delete seen.state.at;
+  assert.deepEqual(seen.state, { title: 'Kesariya', artist: 'Arijit', art: '', playing: true, pos: 102000, dur: 268000, vol: 70 });
+  // Commands carry their arguments and who sent them.
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'volume', vol: 45 }));
+  assert.deepEqual(a.got.at(-1), { cmd: 'volume', vol: 45, t: 'cmd', from: 'CPH2641', fromId: 'idb' });
   const bCount = b.got.length;
-  obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'delete_everything' }));
-  obj.webSocketMessage(b, 'not json');
-  assert.equal(a.got.at(-1).cmd, 'pause', 'unknown commands are dropped');
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'delete_everything' }));
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'idb', cmd: 'pause' }));
+  await obj.webSocketMessage(b, 'not json');
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'load', tracks: ['x'.repeat(300 * 1024)] }));
+  assert.equal(a.got.at(-1).cmd, 'volume', 'unknown, self-sent and oversized commands are dropped');
   assert.equal(b.got.length, bCount);
+  // A name sticks to the phone model, also after it reconnects.
+  await obj.webSocketMessage(a, JSON.stringify({ t: 'rename', id: 'idb', name: "  Didi's phone " }));
+  assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb').name, "Didi's phone");
   b.readyState = 3; obj.webSocketClose(b);
   assert.deepEqual(a.got.at(-1).devices.map((d) => d.id), ['ida'], 'a closed phone leaves the list');
+  const b2 = fakeWs();
+  await obj.join(b2, 'idb2', 'CPH2641');
+  assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, "Didi's phone");
+  await obj.webSocketMessage(a, JSON.stringify({ t: 'rename', id: 'idb2', name: '' }));
+  assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, 'CPH2641', 'an empty name goes back to the model');
 }
-
 console.log('all server checks passed');

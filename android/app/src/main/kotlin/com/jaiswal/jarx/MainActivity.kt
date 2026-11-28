@@ -42,10 +42,18 @@ class MainActivity : AudioServiceActivity() {
                 }
                 // Player's device bar: where the sound goes now.
                 if (call.method == "audioOutput") return@setMethodCallHandler result.success(audioOutput())
-                // Android's own speaker/headphones picker.
-                if (call.method == "outputPicker") {
-                    openOutputPicker()
-                    return@setMethodCallHandler result.success(null)
+                // The phone's media volume in percent (remote control).
+                if (call.method == "getVolume" || call.method == "setVolume") {
+                    val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+                    val stream = android.media.AudioManager.STREAM_MUSIC
+                    val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
+                    if (call.method == "setVolume") {
+                        val pct = (call.argument<Int>("percent") ?: 0).coerceIn(0, 100)
+                        try {
+                            am.setStreamVolume(stream, Math.round(pct * max / 100f), 0)
+                        } catch (_: SecurityException) { /* Do Not Disturb blocks it */ }
+                    }
+                    return@setMethodCallHandler result.success(Math.round(am.getStreamVolume(stream) * 100f / max))
                 }
                 if (call.method != "restart") return@setMethodCallHandler result.notImplemented()
                 result.success(null)
@@ -173,28 +181,6 @@ class MainActivity : AudioServiceActivity() {
         return mapOf("kind" to "phone", "name" to phone, "phone" to phone)
     }
 
-    /** Android 12+: the system's output dialog; 10-11: the media output
-     *  panel; else (or if those are missing) Bluetooth settings. */
-    private fun openOutputPicker() {
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                sendBroadcast(Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
-                    .setPackage("com.android.systemui")
-                    .putExtra("package_name", packageName))
-                return
-            }
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                startActivity(Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
-                    .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", packageName))
-                return
-            }
-        } catch (e: Exception) {
-        }
-        try {
-            startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
-        } catch (e: Exception) {
-        }
-    }
 
     private fun releaseVisualizer() {
         visualizer?.release()

@@ -1,0 +1,98 @@
+# JARX: what has been done so far
+
+Last updated: 28 Nov 2026 (build 54 built; landscape video is build 55).
+
+JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
+into its own app one build at a time. Each build is checked on the phone
+before it is pushed or released. The full notes for every released build are
+in `docs/releases/`; this page is the short history in one place.
+
+Where things live:
+
+- Code: `worktree-build54-remote` (folder `.claude/worktrees/build54-remote`)
+  holds everything up to 2.2.9+54 (and 55 on top). `worktree-build45` (folder
+  `.claude/worktrees/dev-suggestions`) has up to 53 plus the landscape-video
+  commit that became 55. `main` is still at build 36 + one
+  server fix (2d997b5).
+- APKs: `D:\VSC Practise\jarx-releases\` (signed with key `2ca44331`, backup
+  in `jarx-releases/signing-backup`).
+- Releases: GitHub `Jaiswal-audio`, tag `v<version>+<build>`. Users update
+  through the in-app updater.
+
+## Builds 1–34: from Bloomee to JARX
+
+- **Rebrand:** Bloomee name and branding removed from what users see; JARX
+  name, icon and launch animation (`docs/device-test-jarx-launch.md`).
+  The internal rename of code names is planned but not done
+  (`docs/internal-rename-plan.md`).
+- **Playback and sources:** JioSaavn and faster search
+  (`docs/jiosaavn-and-search-plan.md`), equalizer (`docs/equalizer-plan.md`),
+  offline song downloads, plugin system (YouTube, YouTube Video and other
+  plugins downloaded and kept up to date by JARX).
+- **Recommendations:** Layer 1 (taste from what you play) and Layer 2 (learns
+  from replays and playlist adds, shows why a song was suggested), build 30.
+  Layer 3 is "later, only if needed" (`docs/recommendations-v2-plan.md`).
+- **Look and feel:** visualizer options (23), animations, swipe-to-queue and
+  "Do not suggest this song" (25), playlist info sheet clean-up (32).
+- **Fixes:** YouTube Video plugin "Could not find decipher function" (29),
+  slow "No Downloads" on start with many downloads (28), plugin update needing
+  a restart (24).
+- **Security (33):** Last.fm removed, cleartext traffic and backups blocked,
+  plugin downloads verified.
+- **V2 starts (34):** Google sign-up and login through Cloudflare
+  (`docs/v2-plan.md`).
+
+## Builds 35–44: accounts, updates, video, Jarvix
+
+| Build | Version | What it added |
+|---|---|---|
+| 35 | 2.0.0 | Sync between phones, owner approves new users, update notices |
+| 36 | 2.0.0 | In-app updater, "what's new since your version", server security fixes |
+| 37 | 2.0.0 | Queue order fix, earlier suggestions, compulsory updates with a bell tour |
+| 38 | 2.0.0 | Smart shuffle, song cache, switch account |
+| 39 | 2.0.0 | Play the music video in the player |
+| 40 | 2.0.0 | Clearer update notices, bell clean-up, in-app update everywhere |
+| 41 | 2.0.0 | 1080p music video, full-screen captions and controls, tap-to-sync lyrics |
+| 42 | 2.0.0 | Your corner (listening time, top artists), first-run flow, tips, playlist downloads with progress, faster sync |
+| 43 | 2.1.5 | Jarvix AI music buddy, tips tour, Settings › Jarvix, admin console |
+| 44 | 2.1.6 | Required update; 5-second edge glow when the Jarvix chat opens; shorter update notices |
+
+Server work alongside: bans survive account deletion, phone cap checked inside
+the write, AI report cap (20 a day per person), only the owner's sign-in can
+be the admin page.
+
+## Builds 45–54: queue, player, Jarvix, game, phone control
+
+Build 45 was installed for testing but never released; 46–49 were test
+rounds on the phone. Builds 50–53 were released as compulsory updates.
+
+| Build | Version | What it added |
+|---|---|---|
+| 45–49 | 2.1.7–2.2.4 | Jarvix message times; Smart shuffle every 2 songs with its own icon; Jarvix bubble on tablets; tips only for new users ("Don't show tips"); blocked play says why with "Click here" |
+| 50 | 2.2.5 | Queued songs always play next (first in, first out); new player layout (Queue button, Repeat in the main row, sleep timer top left, lyric line opens lyrics); "where it's playing" device bar |
+| 51 | 2.2.6 | Report a problem (Settings), straight to the developer with version and phone model |
+| 52 | 2.2.7 | Ask Jarvix "how do I…" and get the steps plus a "Watch how" video |
+| 53 | 2.2.8 | Control JARX on your other phone from the device bar; Jarvix Hop game for everyone (hold the Jarvix bubble); offline search through downloaded songs |
+| 54 | 2.2.9 | Other phones in full: play anything on them (Control mode), live progress + seek, each phone's media volume, Move music here, rename phones, messages on the controlled phone; "On this phone" and the speaker picker removed |
+
+## How phone control works (54)
+
+One Cloudflare Durable Object per account (`server/src/remote.js`) keeps a
+WebSocket per phone with JARX open. Phones send their state (song, position,
+volume) only when it changes; commands (play, pause, next, previous, seek,
+volume, load a queue, add to queue, move here) go straight to the named
+phone. In Control mode `BloomeeMusicPlayer` sends what it would play to the
+other phone instead (`RemoteControl.controlling`). Phone names are stored per
+phone model in the object. Nothing is polled over the network.
+
+## Planned / later
+
+- Owner-only music-video download (never for users).
+- V2 listening stats corner: top artists, minutes listened, silly comparisons.
+- Alexa remote: "Alexa, ask JARX to play X", the phone plays it.
+- iOS (free, unsigned IPA) after Android is complete, then web.
+- GPL-3.0 relicense: needs written agreement and contributor clean-up first.
+- Security audit after v1 (cleartext, backups and plugin checks done in 33).
+- Jarvix persona: language rule, creator, full forms, comebacks.
+- Push notifications (FCM): proposal only (`docs/push-notifications-plan.md`).
+- Later ideas: Jam together (listen together on two phones), show the other phone's queue in Control mode.
