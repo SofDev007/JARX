@@ -15,6 +15,7 @@ import 'package:Bloomee/core/models/exported.dart' show Track;
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/plugins/errors/plugin_exceptions.dart';
 import 'package:Bloomee/screens/widgets/gradient_progress_bar.dart';
+import 'package:Bloomee/screens/widgets/up_next_panel.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
 import 'package:Bloomee/services/player/player_engine.dart';
@@ -33,6 +34,39 @@ class PlayerVideo {
   /// The video on screen now. Full screen shows this one, so it carries on
   /// into the next song's video and follows a new quality.
   static final current = ValueNotifier<VideoNow?>(null);
+
+  /// Full screen is open: it shows (and loads) the video itself, so the
+  /// player screen behind it hands its video over and loads none.
+  static final fullScreen = ValueNotifier<bool>(false);
+
+  /// A video put down by one player (going into or out of full screen) for
+  /// the next one showing the same song, so it never reloads. Thrown away if
+  /// nobody takes it soon.
+  static ({String trackId, VideoNow now})? _spare;
+
+  static void putDown(String trackId, VideoNow now) {
+    final old = _spare;
+    if (old != null && old.now.controller != now.controller) _discard(old.now);
+    final spare = _spare = (trackId: trackId, now: now);
+    Timer(const Duration(seconds: 2), () {
+      if (identical(_spare, spare)) {
+        _spare = null;
+        _discard(spare.now);
+      }
+    });
+  }
+
+  static VideoNow? pickUp(String trackId) {
+    final spare = _spare;
+    if (spare == null || spare.trackId != trackId) return null;
+    _spare = null;
+    return spare.now;
+  }
+
+  static void _discard(VideoNow now) {
+    if (current.value?.controller == now.controller) current.value = null;
+    now.controller.dispose();
+  }
 
   /// The chosen quality: a picture height, or 0 for Auto. Remembered.
   static int? _height;
@@ -185,8 +219,15 @@ class CoverOrVideo extends StatelessWidget {
 }
 
 class MiniVideo extends StatefulWidget {
-  const MiniVideo({super.key, required this.track});
+  const MiniVideo(
+      {super.key, required this.track, this.bare = false, this.onNoVideo});
   final Track track;
+
+  /// Full screen: only the picture (no corners or buttons).
+  final bool bare;
+
+  /// Full screen: this song has no video, or it couldn't load.
+  final VoidCallback? onNoVideo;
 
   @override
   State<MiniVideo> createState() => _MiniVideoState();
@@ -196,9 +237,13 @@ class _MiniVideoState extends State<MiniVideo> {
   static const _app = MethodChannel('jarx/app');
 
   VideoPlayerController? _c;
+  VideoNow? _now;
   VideoSource? _source;
   String? _error;
   Timer? _sync;
+
+  /// The player screen waits while full screen shows the video.
+  bool get _waiting => !widget.bare && PlayerVideo.fullScreen.value;
 
   /// The player screen is open and JARX is on screen: only then does the
   /// picture play (and download). It stays paused behind the mini player,
@@ -224,7 +269,14 @@ class _MiniVideoState extends State<MiniVideo> {
         .read<PlayerOverlayCubit>()
         .stream
         .listen((v) => _setShown(visible: v));
-    _load();
+    if (!widget.bare) PlayerVideo.fullScreen.addListener(_onFullScreen);
+    if (!_waiting) {
+      // Just after this build: taking a video over tells full screen.
+      Future.microtask(() {
+        if (!mounted) return;
+        _pickUp() ? setState(() {}) : _load();
+      });
+    }
   }
 
   @override
@@ -232,20 +284,75 @@ class _MiniVideoState extends State<MiniVideo> {
     _sync?.cancel();
     _overlaySub?.cancel();
     _lifecycle?.dispose();
+    PlayerVideo.fullScreen.removeListener(_onFullScreen);
     _keepScreenOn(false);
-    final c = _c;
-    if (c != null && PlayerVideo.current.value?.controller == c) {
-      // Full screen may still show it: let it move off first.
+    final c = _c, now = _now;
+    if (c != null && now != null && widget.bare) {
+      // Leaving full screen (or its song): the player may take it back.
+      PlayerVideo.putDown(widget.track.id, now);
+    } else if (c != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (PlayerVideo.current.value?.controller == c) {
           PlayerVideo.current.value = null;
         }
         c.dispose();
       });
-    } else {
-      c?.dispose();
     }
     super.dispose();
+  }
+
+  /// Full screen opened (hand it the video) or closed (take it back, or
+  /// load this song's video if the song changed meanwhile).
+  void _onFullScreen() {
+    if (PlayerVideo.fullScreen.value) {
+      final now = _now;
+      if (_c == null || now == null) return;
+      _sync?.cancel();
+      _sync = null;
+      _keepScreenOn(false);
+      PlayerVideo.putDown(widget.track.id, now);
+      setState(() => _c = _now = null);
+    } else if (_c == null &&
+        widget.track.id ==
+            context
+                .read<BloomeePlayerCubit>()
+                .bloomeePlayer
+                .currentTrackInfo
+                .id) {
+      if (_pickUp()) {
+        setState(() {});
+      } else {
+        _load();
+      }
+    }
+  }
+
+  /// Takes over the video another player put down for this song.
+  bool _pickUp() {
+    final now = PlayerVideo.pickUp(widget.track.id);
+    if (now == null) return false;
+    _own(now.controller, now.source, now.want);
+    return true;
+  }
+
+  /// This player now shows [c]: full screen and quality follow it.
+  void _own(VideoPlayerController c, VideoSource source, int want) {
+    _source = source;
+    _c = c;
+    _error = null;
+    PlayerVideo.current.value = _now = VideoNow(c, source, want, (height) {
+      PlayerVideo.choose(height);
+      _load();
+    });
+    _keepInTime();
+    _sync ??=
+        Timer.periodic(const Duration(milliseconds: 500), (_) => _keepInTime());
+  }
+
+  void _noVideo(String error) {
+    if (!mounted) return;
+    setState(() => _error = error);
+    widget.onNoVideo?.call();
   }
 
   void _setShown({bool? visible, bool? resumed}) {
@@ -263,10 +370,7 @@ class _MiniVideoState extends State<MiniVideo> {
       final source = _source ?? await videoSourceFor(widget.track);
       final streams = source.streams;
       if (!mounted) return;
-      if (streams.isEmpty) {
-        setState(() => _error = 'No video for this song.');
-        return;
-      }
+      if (streams.isEmpty) return _noVideo('No video for this song.');
       final pick = videoQualityFor(streams, want);
       final options = VideoPlayerOptions(mixWithOthers: true);
       final VideoPlayerController c;
@@ -290,7 +394,8 @@ class _MiniVideoState extends State<MiniVideo> {
         unawaited(master?.delete().then((_) {}, onError: (_) {}));
       }
       await c.setVolume(0);
-      if (!mounted) {
+      // Gone, or full screen took over meanwhile: it loads its own.
+      if (!mounted || _waiting) {
         await c.dispose();
         return;
       }
@@ -298,27 +403,13 @@ class _MiniVideoState extends State<MiniVideo> {
       await c.seekTo(_engine.position);
       _settleUntil = DateTime.now().add(const Duration(seconds: 2));
       final old = _c;
-      setState(() {
-        _source = source;
-        _c = c;
-        _error = null;
-      });
-      PlayerVideo.current.value = VideoNow(c, source, want, (height) {
-        PlayerVideo.choose(height);
-        _load();
-      });
+      setState(() => _own(c, source, want));
       await old?.dispose();
-      _keepInTime();
-      _sync ??= Timer.periodic(
-          const Duration(milliseconds: 500), (_) => _keepInTime());
     } on PluginNotLoadedException {
-      if (mounted) {
-        setState(() => _error =
-            'Install the YouTube Video plugin (Settings › Plugins) to watch videos.');
-      }
+      _noVideo(
+          'Install the YouTube Video plugin (Settings › Plugins) to watch videos.');
     } catch (_) {
-      if (mounted)
-        setState(() => _error = "Couldn't load the video right now.");
+      _noVideo("Couldn't load the video right now.");
     }
   }
 
@@ -369,6 +460,8 @@ class _MiniVideoState extends State<MiniVideo> {
 
   void _fullScreen() {
     if (_c == null) return;
+    // Hands this video over to full screen (see _onFullScreen).
+    PlayerVideo.fullScreen.value = true;
     Navigator.of(context).push(PageRouteBuilder<void>(
       opaque: true,
       pageBuilder: (_, __, ___) => const _FullScreenVideo(),
@@ -381,7 +474,15 @@ class _MiniVideoState extends State<MiniVideo> {
   Widget build(BuildContext context) {
     final c = _c;
     final Widget body;
-    if (_error != null) {
+    if (widget.bare) {
+      body = _error != null
+          ? const SizedBox.shrink()
+          : c == null
+              ? const CircularProgressIndicator(
+                  color: Default_Theme.accentColor2)
+              : AspectRatio(
+                  aspectRatio: c.value.aspectRatio, child: VideoPlayer(c));
+    } else if (_error != null) {
       body = Padding(
         padding: const EdgeInsets.all(24),
         child: Text(_error!,
@@ -417,17 +518,22 @@ class _MiniVideoState extends State<MiniVideo> {
 }
 
 class _VideoButton extends StatelessWidget {
-  const _VideoButton(this.icon, this.tooltip, this.onTap);
+  const _VideoButton(this.icon, this.tooltip, this.onTap, {this.on = false});
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+
+  /// Lit up while what it opens is showing.
+  final bool on;
 
   @override
   Widget build(BuildContext context) => IconButton(
         tooltip: tooltip,
         onPressed: onTap,
         style: IconButton.styleFrom(
-            backgroundColor: Colors.black.withValues(alpha: 0.45)),
+            backgroundColor: on
+                ? Default_Theme.accentColor2
+                : Colors.black.withValues(alpha: 0.45)),
         icon: Icon(icon, color: Colors.white, size: 22),
       );
 }
@@ -573,10 +679,10 @@ class _VideoSettings extends StatelessWidget {
   }
 }
 
-/// The current video, filling a landscape screen, with the song's controls
-/// (tap to show or hide them) and the video's captions. It carries on into
-/// the next song's video; Back returns to the player, and so does a next
-/// song without a video.
+/// The current song's video, filling a landscape screen, with the song's
+/// controls (tap to show or hide them), double-tap to skip 10 seconds, the
+/// queue beside it and the video's captions. Each new song shows its own
+/// video; a song without one goes back to the player, and so does Back.
 class _FullScreenVideo extends StatefulWidget {
   const _FullScreenVideo();
 
@@ -587,9 +693,24 @@ class _FullScreenVideo extends StatefulWidget {
 class _FullScreenVideoState extends State<_FullScreenVideo> {
   static const _captionFont = {'small': 16.0, 'medium': 20.0, 'large': 26.0};
 
-  Timer? _leave;
+  /// The queue slides in from the right and the video makes room. Only
+  /// positions move (no blur, the list is built ahead), so older phones keep
+  /// up too.
+  static const _slide = Duration(milliseconds: 280);
+
   Timer? _hide;
   bool _controls = true;
+  bool _leaving = false;
+
+  bool _queue = false;
+  bool _queueBuilt = false;
+  Timer? _buildQueue;
+
+  /// Double-tap to skip: where the tap was, which way (1 or -1), how far.
+  bool _tapRight = true;
+  int _skipSide = 1;
+  int _skipped = 0;
+  Timer? _skipFade;
 
   /// The captions showing, by their track's link.
   Uri? _captionUrl;
@@ -604,33 +725,45 @@ class _FullScreenVideoState extends State<_FullScreenVideo> {
     SystemChrome.setPreferredOrientations(
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    PlayerVideo.current.addListener(_onVideo);
+    PlayerVideo.current.addListener(_loadCaptions);
     PlayerVideo.captions.addListener(_loadCaptions);
     PlayerVideo.readCaptionPrefs().then((_) => _loadCaptions());
     _showControls();
+    // Build the queue once the video is up, so opening it is only a slide.
+    _buildQueue = Timer(const Duration(milliseconds: 800), () {
+      if (mounted) setState(() => _queueBuilt = true);
+    });
   }
 
   @override
   void dispose() {
-    _leave?.cancel();
     _hide?.cancel();
-    PlayerVideo.current.removeListener(_onVideo);
+    _buildQueue?.cancel();
+    _skipFade?.cancel();
+    PlayerVideo.current.removeListener(_loadCaptions);
     PlayerVideo.captions.removeListener(_loadCaptions);
     SystemChrome.setPreferredOrientations([]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    // Once this frame is done, the player screen takes the video back.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => PlayerVideo.fullScreen.value = false)
+      ..scheduleFrame();
     super.dispose();
   }
 
-  /// A new video (next song or quality), or none for a while (the next song
-  /// has none, or it couldn't load): then back to the player.
-  void _onVideo() {
-    _leave?.cancel();
-    if (PlayerVideo.current.value == null) {
-      _leave = Timer(const Duration(seconds: 6), () {
-        if (mounted) Navigator.of(context).maybePop();
-      });
-    }
-    _loadCaptions();
+  /// The song now has no video (or it couldn't load): back to the player.
+  void _backToPlayer() {
+    if (_leaving) return;
+    _leaving = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route == null) return;
+      // pop() also closes it with the queue open; under a sheet, remove it.
+      route.isCurrent
+          ? Navigator.of(context).pop()
+          : Navigator.of(context).removeRoute(route);
+    });
   }
 
   Future<void> _loadCaptions() async {
@@ -673,6 +806,32 @@ class _FullScreenVideoState extends State<_FullScreenVideo> {
     }
   }
 
+  void _toggleQueue() {
+    setState(() {
+      _queue = !_queue;
+      _queueBuilt = true;
+    });
+    _showControls();
+  }
+
+  /// Double-tap the right half to skip 10 seconds, the left half to go back
+  /// 10 (only on a landscape screen). Taps in a row add up, like YouTube.
+  void _doubleTap() {
+    if (MediaQuery.orientationOf(context) != Orientation.landscape) return;
+    final player = context.read<BloomeePlayerCubit>().bloomeePlayer;
+    final side = _tapRight ? 1 : -1;
+    const ten = Duration(seconds: 10);
+    side > 0 ? player.seekNSecForward(ten) : player.seekNSecBackward(ten);
+    _skipFade?.cancel();
+    setState(() {
+      _skipped = side == _skipSide && _skipped > 0 ? _skipped + 10 : 10;
+      _skipSide = side;
+    });
+    _skipFade = Timer(const Duration(milliseconds: 700), () {
+      if (mounted) setState(() => _skipped = 0);
+    });
+  }
+
   void _toggleCaptions() {
     final pref = PlayerVideo.captions.value;
     if (pref == captionsOff) {
@@ -686,24 +845,112 @@ class _FullScreenVideoState extends State<_FullScreenVideo> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      // Back closes the queue first.
+      canPop: !_queue,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _toggleQueue();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: LayoutBuilder(builder: (context, box) {
+          final panel = (box.maxWidth * 0.38).clamp(280.0, 400.0).toDouble();
+          return Stack(children: [
+            AnimatedPositioned(
+              duration: _slide,
+              curve: Curves.easeOutCubic,
+              left: 0,
+              top: 0,
+              bottom: 0,
+              right: _queue ? panel : 0,
+              child: _videoSide(context),
+            ),
+            AnimatedPositioned(
+              duration: _slide,
+              curve: Curves.easeOutCubic,
+              top: 0,
+              bottom: 0,
+              width: panel,
+              right: _queue ? 0 : -panel,
+              child: !_queueBuilt
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                      child: UpNextPanel(
+                        peekHeight: 0,
+                        parentHeight: box.maxHeight,
+                        isDesktopMode: true,
+                        blur: false,
+                      ),
+                    ),
+            ),
+          ]);
+        }),
+      ),
+    );
+  }
+
+  Widget _videoSide(BuildContext context) {
     final cubit = context.read<BloomeePlayerCubit>();
     final player = cubit.bloomeePlayer;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
+    return Builder(
+      builder: (side) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _toggleControls,
+        onDoubleTapDown: (d) =>
+            _tapRight = d.localPosition.dx > side.size!.width / 2,
+        onDoubleTap: _doubleTap,
         child: Stack(fit: StackFit.expand, children: [
+          // This song's own video; it changes with the song.
           Center(
-            child: ValueListenableBuilder<VideoNow?>(
-              valueListenable: PlayerVideo.current,
-              builder: (context, now, _) => now == null
-                  ? const CircularProgressIndicator(
-                      color: Default_Theme.accentColor2)
-                  : AspectRatio(
-                      key: ObjectKey(now.controller),
-                      aspectRatio: now.controller.value.aspectRatio,
-                      child: VideoPlayer(now.controller)),
+            child: StreamBuilder<MediaItem?>(
+              stream: player.mediaItem,
+              builder: (context, _) {
+                final track = player.currentTrackInfo;
+                if (!hasVideo(track)) {
+                  _backToPlayer();
+                  return const SizedBox.shrink();
+                }
+                return MiniVideo(
+                    key: ValueKey('full-${track.id}'),
+                    track: track,
+                    bare: true,
+                    onNoVideo: _backToPlayer);
+              },
+            ),
+          ),
+
+          // Double-tap to skip: "10 seconds" on that side.
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _skipped > 0 ? 1 : 0,
+              duration: const Duration(milliseconds: 150),
+              child: Align(
+                alignment: _skipSide > 0
+                    ? const Alignment(0.6, 0)
+                    : const Alignment(-0.6, 0),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(40),
+                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(
+                        _skipSide > 0
+                            ? Icons.fast_forward_rounded
+                            : Icons.fast_rewind_rounded,
+                        color: Colors.white,
+                        size: 32),
+                    Text('${_skipped == 0 ? 10 : _skipped} seconds',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
             ),
           ),
 
@@ -811,6 +1058,11 @@ class _FullScreenVideoState extends State<_FullScreenVideo> {
                                       )),
                                 ),
                     ),
+                    const SizedBox(width: 8),
+                    // The queue, just before Settings in the corner.
+                    _VideoButton(Icons.playlist_play_rounded,
+                        _queue ? 'Hide queue' : 'Queue', _toggleQueue,
+                        on: _queue),
                     const SizedBox(width: 8),
                     _VideoButton(Icons.settings_rounded, 'Settings', () {
                       final now = PlayerVideo.current.value;

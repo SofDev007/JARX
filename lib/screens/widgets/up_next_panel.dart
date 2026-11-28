@@ -80,6 +80,7 @@ class UpNextPanel extends StatefulWidget {
     this.startExpanded = false,
     this.canBeHidden = false,
     this.controller,
+    this.blur = true,
   });
 
   final double peekHeight;
@@ -88,6 +89,10 @@ class UpNextPanel extends StatefulWidget {
   final bool startExpanded;
   final bool canBeHidden;
   final UpNextPanelController? controller;
+
+  /// Desktop mode: blur what's behind it. Off beside a playing video, where
+  /// the blur would be redone every frame (slow on older phones).
+  final bool blur;
 
   @override
   State<UpNextPanel> createState() => _UpNextPanelState();
@@ -185,7 +190,7 @@ class _UpNextPanelState extends State<UpNextPanel> {
   @override
   Widget build(BuildContext context) {
     if (widget.isDesktopMode) {
-      return _DesktopLayout(playerCubit: _playerCubit);
+      return _DesktopLayout(playerCubit: _playerCubit, blur: widget.blur);
     }
 
     return MediaQuery.removeViewInsets(
@@ -413,7 +418,8 @@ class _ClearQueueButton extends StatelessWidget {
 
 class _DesktopLayout extends StatelessWidget {
   final BloomeePlayerCubit playerCubit;
-  const _DesktopLayout({required this.playerCubit});
+  final bool blur;
+  const _DesktopLayout({required this.playerCubit, this.blur = true});
 
   @override
   Widget build(BuildContext context) {
@@ -421,6 +427,7 @@ class _DesktopLayout extends StatelessWidget {
       child: ClipRRect(
         borderRadius: _UpNextStyles.desktopBorderRadius,
         child: BackdropFilter(
+          enabled: blur,
           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(
             decoration: BoxDecoration(

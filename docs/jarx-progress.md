@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 28 Nov 2026 (build 54 built; landscape video is build 55).
+Last updated: 28 Nov 2026 (build 54 built and installed; build 55 in progress).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -84,6 +84,30 @@ volume, load a queue, add to queue, move here) go straight to the named
 phone. In Control mode `BloomeeMusicPlayer` sends what it would play to the
 other phone instead (`RemoteControl.controlling`). Phone names are stored per
 phone model in the object. Nothing is polled over the network.
+
+## Build 55 (2.2.10): in progress
+
+Full-screen (landscape) music video:
+
+- **Double-tap to skip:** right half +10 s, left half −10 s, adds up when you
+  keep tapping, like YouTube. Only works in landscape.
+- **Next song's video:** when the song changes in full screen, the new
+  song's video plays (before, the previous song's video kept playing). If
+  the new song has no video, or it can't load, JARX goes back to the normal
+  portrait player.
+- **Queue in full screen:** a Queue button (top right, before Settings: the
+  recommended spot, waiting for the owner's choice). The queue slides in on
+  the right and the video shrinks beside it; Back or Queue closes it. No
+  blur, and the list is built ahead, so it stays smooth on older phones.
+- Picture of both button spots: `jarx-releases/mockups/landscape-queue-54.png (made when this was build 54)`.
+
+Why the wrong video played: full screen only showed the video loaded by the
+player screen behind it. That screen sits inside a `LayoutBuilder`, which
+(from Flutter 3.24) rebuilds only during layout, and a screen hidden behind
+full screen is never laid out. So it never switched songs. Full screen now
+loads each song's video itself. The video is handed over between the two
+players (`PlayerVideo.putDown` / `pickUp`), so going in or out of full screen
+never reloads it.
 
 ## Planned / later
 
