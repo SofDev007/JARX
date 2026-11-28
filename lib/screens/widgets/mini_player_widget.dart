@@ -9,6 +9,8 @@ import 'package:Bloomee/core/constants/route_paths.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/screens/widgets/media_metadata_links.dart';
 import 'package:Bloomee/screens/widgets/marquee_overflow.dart';
+import 'package:Bloomee/screens/widgets/remote_widgets.dart';
+import 'package:Bloomee/services/remote_control.dart';
 import 'package:Bloomee/utils/load_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +24,15 @@ class MiniPlayerWidget extends StatelessWidget {
   const MiniPlayerWidget({Key? key}) : super(key: key);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      // Controlling another phone: its song, in blue.
+      ValueListenableBuilder<String?>(
+        valueListenable: RemoteControl.instance.target,
+        builder: (context, id, _) =>
+            id != null ? RemoteMiniPlayer(id) : _local(context),
+      );
+
+  Widget _local(BuildContext context) {
     return BlocBuilder<MiniPlayerCubit, MiniPlayerState>(
       builder: (context, state) {
         return AnimatedSwitcher(

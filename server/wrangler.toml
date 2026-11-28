@@ -15,7 +15,7 @@ APPROVAL = "on"
 #   npx wrangler secret put GROQ_KEY   /   npx wrangler secret put OPENROUTER_KEY
 AI_DAILY_LIMIT = "100"
 AI_TAG_LIMIT = "300"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-120b"
 OPENROUTER_MODEL = "openrouter/free"
 CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 
@@ -36,3 +36,12 @@ namespace_id = "1001"
   [ratelimits.simple]
   limit = 300
   period = 60
+
+# Remote control between one account's phones (src/remote.js).
+[[durable_objects.bindings]]
+name = "REMOTE"
+class_name = "Remote"
+
+[[migrations]]
+tag = "v1-remote"
+new_sqlite_classes = ["Remote"]

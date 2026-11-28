@@ -306,8 +306,75 @@ assert.equal((await call('POST', '/ai/report', { token: ft, body: { said: 'hi', 
 assert.equal((await call('GET', '/admin/reports', { token: ft })).status, 403, 'not the owner');
 const reps = (await call('GET', '/admin/reports', { token: o.body.token })).body.reports;
 assert.deepEqual([reps[0].reply, reps[0].email], ['bad reply', 'friend@x.com']);
+// Report a problem: kept with version + device, 5 a day, owner only.
+assert.equal((await call('POST', '/report', { token: ft, body: { text: '  ' } })).status, 400);
+assert.equal((await call('POST', '/report', { token: ft, body: { text: 'songs skip', device: 'realme RMX1971 · Android 11' } })).status, 200);
+for (let i = 0; i < 4; i++) await call('POST', '/report', { token: ft, body: { text: 'again ' + i } });
+assert.equal((await call('POST', '/report', { token: ft, body: { text: 'sixth' } })).status, 429, 'problems capped per person');
+assert.equal((await call('GET', '/admin/problems', { token: ft })).status, 403, 'not the owner');
+const probs = (await call('GET', '/admin/problems', { token: o.body.token })).body.problems;
+assert.deepEqual([probs.at(-1).text, probs.at(-1).device, probs.at(-1).email], ['songs skip', 'realme RMX1971 · Android 11', 'friend@x.com']);
 await call('DELETE', '/me', { token: ft });
 assert.equal(db.prepare("SELECT count(*) AS n FROM ai_usage WHERE user_id = 'f1'").get().n, 0);
+assert.equal(db.prepare("SELECT count(*) AS n FROM problem_reports WHERE user_id = 'f1'").get().n, 0);
 assert.equal(db.prepare("SELECT count(*) AS n FROM ai_reports WHERE user_id = 'f1'").get().n, 0);
 assert.match((await call('GET', '/privacy')).body, /JARX AI \(Jarvix\)/);
+// Remote control: GET /remote hands the socket to the account's object, with
+// one id per sign-in and the phone's name.
+const rem = { sub: 'r1', email: 'rem@x.com', name: 'Rem' };
+const ra = (await signIn(rem, 'Phone A')).body.token, rb = (await signIn(rem, 'Phone B')).body.token;
+await call('POST', '/admin/approve', { token: o.body.token, body: { id: 'r1' } });
+assert.equal((await call('GET', '/remote', { token: ra })).status, 426, 'websocket only');
+const toObject = [];
+env.REMOTE = { idFromName: (n) => 'do:' + n,
+  get: (id) => ({ fetch: async (r) => { toObject.push([id, new URL(r.url).searchParams]); return Response.json({ ok: true }); } }) };
+const upgrade = async (token) => worker.fetch(new Request('https://jarx.test/remote',
+  { headers: { authorization: 'Bearer ' + token, upgrade: 'websocket' } }), env);
+await upgrade(ra); await upgrade(rb);
+assert.deepEqual(toObject.map(([id, q]) => [id, q.get('name')]), [['do:r1', 'Phone A'], ['do:r1', 'Phone B']]);
+assert.notEqual(toObject[0][1].get('id'), toObject[1][1].get('id'), 'each phone has its own id');
+assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
+
+// The object: phones see each other's songs; a command reaches only its phone.
+{
+  const { Remote } = await import('./src/remote.js');
+  const socks = [], store = new Map();
+  const ctx = { acceptWebSocket: (ws, tags) => { ws.tags = tags; socks.push(ws); },
+    getWebSockets: (tag) => socks.filter((w) => w.readyState === 1 && (!tag || w.tags.includes(tag))),
+    storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); } } };
+  const fakeWs = () => { let att; return { readyState: 1, got: [], send(m) { this.got.push(JSON.parse(m)); },
+    close() { this.readyState = 3; }, serializeAttachment: (a) => { att = structuredClone(a); },
+    deserializeAttachment: () => structuredClone(att) }; };
+  const obj = new Remote(ctx), a = fakeWs(), b = fakeWs();
+  await obj.join(a, 'ida', 'realme 5 Pro'); await obj.join(b, 'idb', 'CPH2641');
+  assert.deepEqual(a.got[0], { t: 'hello', id: 'ida' });
+  await obj.webSocketMessage(a, JSON.stringify({ t: 'state', state: {
+    title: 'Kesariya', artist: 'Arijit', playing: true, pos: 102000, dur: 268000, vol: 70, junk: 'x'.repeat(50) } }));
+  const list = b.got.at(-1);
+  assert.equal(typeof list.now, 'number', 'the server clock comes with the list');
+  const seen = list.devices.find((d) => d.id === 'ida');
+  assert.equal(typeof seen.state.at, 'number');
+  delete seen.state.at;
+  assert.deepEqual(seen.state, { title: 'Kesariya', artist: 'Arijit', art: '', playing: true, pos: 102000, dur: 268000, vol: 70 });
+  // Commands carry their arguments and who sent them.
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'volume', vol: 45 }));
+  assert.deepEqual(a.got.at(-1), { cmd: 'volume', vol: 45, t: 'cmd', from: 'CPH2641', fromId: 'idb' });
+  const bCount = b.got.length;
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'delete_everything' }));
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'idb', cmd: 'pause' }));
+  await obj.webSocketMessage(b, 'not json');
+  await obj.webSocketMessage(b, JSON.stringify({ t: 'cmd', to: 'ida', cmd: 'load', tracks: ['x'.repeat(300 * 1024)] }));
+  assert.equal(a.got.at(-1).cmd, 'volume', 'unknown, self-sent and oversized commands are dropped');
+  assert.equal(b.got.length, bCount);
+  // A name sticks to the phone model, also after it reconnects.
+  await obj.webSocketMessage(a, JSON.stringify({ t: 'rename', id: 'idb', name: "  Didi's phone " }));
+  assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb').name, "Didi's phone");
+  b.readyState = 3; obj.webSocketClose(b);
+  assert.deepEqual(a.got.at(-1).devices.map((d) => d.id), ['ida'], 'a closed phone leaves the list');
+  const b2 = fakeWs();
+  await obj.join(b2, 'idb2', 'CPH2641');
+  assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, "Didi's phone");
+  await obj.webSocketMessage(a, JSON.stringify({ t: 'rename', id: 'idb2', name: '' }));
+  assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, 'CPH2641', 'an empty name goes back to the model');
+}
 console.log('all server checks passed');

@@ -40,6 +40,21 @@ class MainActivity : AudioServiceActivity() {
                     else window.clearFlags(flag)
                     return@setMethodCallHandler result.success(null)
                 }
+                // Player's device bar: where the sound goes now.
+                if (call.method == "audioOutput") return@setMethodCallHandler result.success(audioOutput())
+                // The phone's media volume in percent (remote control).
+                if (call.method == "getVolume" || call.method == "setVolume") {
+                    val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+                    val stream = android.media.AudioManager.STREAM_MUSIC
+                    val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
+                    if (call.method == "setVolume") {
+                        val pct = (call.argument<Int>("percent") ?: 0).coerceIn(0, 100)
+                        try {
+                            am.setStreamVolume(stream, Math.round(pct * max / 100f), 0)
+                        } catch (_: SecurityException) { /* Do Not Disturb blocks it */ }
+                    }
+                    return@setMethodCallHandler result.success(Math.round(am.getStreamVolume(stream) * 100f / max))
+                }
                 if (call.method != "restart") return@setMethodCallHandler result.notImplemented()
                 result.success(null)
                 packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -147,6 +162,25 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
     }
+
+    /** The phone's name and the output music plays on: Bluetooth or USB
+     *  (its name), wired headphones, or the phone itself. */
+    private fun audioOutput(): Map<String, String> {
+        val phone = android.provider.Settings.Global.getString(contentResolver, "device_name")
+            ?.takeIf { it.isNotBlank() }
+            ?: "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}"
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        val outs = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+        fun find(vararg types: Int) = outs.firstOrNull { it.type in types }
+        val bt = find(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26 /* BLE headset */, 27 /* BLE speaker */)
+        if (bt != null) return mapOf("kind" to "bluetooth", "name" to bt.productName.toString(), "phone" to phone)
+        val wired = find(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        if (wired != null) return mapOf("kind" to "wired", "name" to "Wired headphones", "phone" to phone)
+        val usb = find(android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE)
+        if (usb != null) return mapOf("kind" to "usb", "name" to usb.productName.toString(), "phone" to phone)
+        return mapOf("kind" to "phone", "name" to phone, "phone" to phone)
+    }
+
 
     private fun releaseVisualizer() {
         visualizer?.release()

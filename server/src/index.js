@@ -6,6 +6,10 @@
 
 import { FAVICON_PNG_B64 } from './favicon.js';
 import * as ai from './ai.js';
+import * as remote from './remote.js';
+
+// The account's Durable Object (remote control between its phones).
+export { Remote } from './remote.js';
 
 const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
 const SESSION_DAYS = 180;
@@ -77,7 +81,7 @@ async function sessionUser(req, env) {
   const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get('authorization') || '');
   if (!m) return null;
   return env.DB.prepare(
-    `SELECT u.*, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.*, s.token_hash, s.device AS session_device FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`)
     .bind(await sha256Hex(m[1]), now()).first();
 }
@@ -176,6 +180,37 @@ async function putSync(req, env, user) {
   return json({ updatedAt: Object.fromEntries(results.map((r) => [r.kind, r.updated_at])) });
 }
 
+// ---- Settings › Report a problem ----
+
+/** Problem reports one person can send in 24 h. */
+export const PROBLEMS_PER_DAY = 5;
+
+async function reportProblem(req, env, user) {
+  const body = await req.json().catch(() => null);
+  const text = clip(String(body?.text ?? '').trim(), 2000);
+  if (!text) return json({ error: 'bad_body' }, 400);
+  const at = now();
+  // The cap is checked inside the insert, like Jarvix reports.
+  const put = await env.DB.prepare(
+    `INSERT INTO problem_reports (user_id, at, text, app, device)
+     SELECT ?, ?, ?, ?, ?
+     WHERE (SELECT count(*) FROM problem_reports WHERE user_id = ? AND at > ?) < ?`)
+    .bind(user.id, at, text, clip(req.headers.get('x-jarx-version'), 40), clip(body.device, 120),
+      user.id, at - 86400_000, PROBLEMS_PER_DAY)
+    .run();
+  if (!put?.meta?.changes) return json({ error: 'too_many_reports' }, 429);
+  await env.DB.prepare(
+    'DELETE FROM problem_reports WHERE id NOT IN (SELECT id FROM problem_reports ORDER BY id DESC LIMIT 500)').run();
+  return json({ ok: true });
+}
+
+async function listProblems(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.at, p.text, p.app, p.device, u.email FROM problem_reports p LEFT JOIN users u ON u.id = p.user_id
+     ORDER BY p.id DESC LIMIT 50`).all();
+  return json({ problems: results });
+}
+
 // ---- Admin ----
 
 async function listUsers(env, admin) {
@@ -269,7 +304,7 @@ async function route(req, env) {
       await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.token_hash).run();
       return json({ ok: true });
     case 'DELETE /me':
-      await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports'].map((t) =>
+      await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports'].map((t) =>
         env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id))
         .concat(user.status === 'banned'
           // A ban outlives the account: keep a bare record so signing in
@@ -287,6 +322,12 @@ async function route(req, env) {
       return ai.tags(req, env, user);
     case 'POST /ai/report':
       return ai.report(req, env, user);
+    case 'GET /remote':
+      return remote.connect(req, env, user);
+    case 'POST /report':
+      return reportProblem(req, env, user);
+    case 'GET /admin/problems':
+      return isAdmin ? listProblems(env) : json({ error: 'not_admin' }, 403);
     case 'GET /admin/reports':
       return isAdmin ? ai.listReports(env) : json({ error: 'not_admin' }, 403);
     case 'GET /admin/users':
@@ -312,6 +353,7 @@ export default {
         if (!(await env.LIMITER.limit({ key: ip })).success) return json({ error: 'slow_down' }, 429);
       }
       const res = await route(req, env);
+      if (res.status === 101) return res; // a WebSocket: its headers can't change
       res.headers.set('x-content-type-options', 'nosniff');
       return res;
     } catch (e) {
@@ -432,6 +474,8 @@ background:#22152a;border:1px solid var(--blue);color:var(--text);padding:10px 1
       <button class="ghost" id="reload">Refresh</button>
     </div>
     <div id="users"></div>
+    <h2 class="sec">Problems reported</h2>
+    <div id="problems"></div>
     <h2 class="sec">Reported Jarvix replies</h2>
     <div id="reports"></div>
   </div>
@@ -497,6 +541,15 @@ async function load() {
   st.append(stat(s.users, 'Users'), stat(s.activeToday, 'Active today', 'blue'), stat(s.phones, 'Phones signed in'),
     stat(s.pending, 'Waiting for approval', 'amber'), stat(s.banned, 'Banned', 'pink'), stat(s.aiChatsToday, 'Jarvix chats today', 'blue'));
   render();
+  var pr = await api('GET', '/admin/problems').catch(function () { return { problems: [] }; });
+  var pbox = $('problems'); pbox.textContent = '';
+  if (!pr.problems.length) pbox.append(el('div', 'empty', 'No problems reported.'));
+  pr.problems.forEach(function (x) {
+    var c = el('div', 'report'), h = el('div', 'h');
+    h.append(el('span', '', x.email || ''), el('span', '', ago(x.at)));
+    c.append(h, el('div', 'a', x.text), el('div', 'q', [x.app && 'JARX ' + x.app, x.device].filter(Boolean).join(' · ')));
+    pbox.append(c);
+  });
   var r = await api('GET', '/admin/reports').catch(function () { return { reports: [] }; });
   var box = $('reports'); box.textContent = '';
   if (!r.reports.length) box.append(el('div', 'empty', 'Nothing reported. Jarvix is behaving.'));
@@ -632,7 +685,8 @@ profile photo. JARX never sees your Google password.</li>
 <li><b>Your music:</b> your playlists, Liked songs, what JARX learned about your taste
 (artists, languages and moods you play, and when), and how long you have listened.</li>
 <li><b>Your phones:</b> the phone model name, the JARX version, and when you first and
-last used JARX.</li>
+last used JARX. While JARX is open, the song each of your phones is
+playing is passed to your other signed-in phones (so you can control them); it is not stored.</li>
 </ul>
 
 <h2>Why</h2>
@@ -665,6 +719,10 @@ the server does not store chats. It only counts messages per day (for the daily 
 and keeps replies you report, so the owner can check them. To tag songs with moods,
 JARX also sends song titles, artists and albums (nothing about you); those tags are
 shared by everyone.</p>
+
+<h2>Report a problem</h2>
+<p>When you send a problem from Settings › Report a problem, the server keeps what you
+wrote with your JARX version and phone model, so the owner can fix it.</p>
 
 <h2>Deleting your data</h2>
 <p>In JARX, open Settings › Account › Delete my account. That removes everything above

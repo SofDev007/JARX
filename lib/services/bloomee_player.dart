@@ -14,6 +14,7 @@ import 'package:Bloomee/plugins/utils/media_id.dart';
 import 'package:Bloomee/plugins/utils/plugin_display_name.dart';
 import 'package:Bloomee/plugins/errors/plugin_exceptions.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
+import 'package:Bloomee/services/remote_control.dart';
 import 'package:Bloomee/services/app_updater.dart';
 import 'package:Bloomee/services/player/song_cache.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
@@ -422,8 +423,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
       // change what plays next: preload that one instead.
       final aim = _preloadAimId;
       if (aim != null &&
-          (_queueManager.peekNext(loopMode: loopMode.value)?.id ?? '') !=
-              aim) {
+          (_queueManager.peekNext(loopMode: loopMode.value)?.id ?? '') != aim) {
         _preResolveNextTrack();
       }
       // Don't persist during restore — we'd just write back what we read.
@@ -504,7 +504,8 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> play() async {
     if (_isDisposed) return;
-    if (UpdateGate.blocked) return UpdateGate.showTour();
+    if (_remote) return RemoteControl.instance.sendCommand('play');
+    if (UpdateGate.blocked) return UpdateGate.playBlocked();
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
     final granted = await _activateAudioSession();
@@ -527,6 +528,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> pause() async {
     if (_isDisposed) return;
+    if (_remote) return RemoteControl.instance.sendCommand('pause');
     // Manual pause clears any pending auto-resume.
     _shouldResumeAfterInterruption = false;
     await engine.pause();
@@ -535,6 +537,10 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> seek(Duration position) async {
     if (_isDisposed) return;
+    if (_remote) {
+      return RemoteControl.instance
+          .sendCommand('seek', {'pos': position.inMilliseconds});
+    }
     await engine.seek(position);
   }
 
@@ -607,8 +613,14 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     Duration? initialPosition,
   }) {
     if (_isDisposed) return Future.value();
+    // Control mode: the other phone plays this queue, this one stays silent.
+    if (doPlay && _remote) {
+      RemoteControl.instance.sendQueue(_queueManager.tracks,
+          _queueManager.currentIndex, queueTitle.valueOrNull ?? '');
+      return Future.value();
+    }
     if (doPlay && UpdateGate.blocked) {
-      UpdateGate.showTour();
+      UpdateGate.playBlocked();
       return Future.value();
     }
 
@@ -1060,6 +1072,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
   @override
   Future<void> skipToNext() async {
+    if (_remote) return RemoteControl.instance.sendCommand('next');
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
     final skipped = _queueManager.currentTrack;
@@ -1100,6 +1113,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
   @override
   Future<void> skipToPrevious() async {
+    if (_remote) return RemoteControl.instance.sendCommand('prev');
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
     await _internalSkipToPrevious();
@@ -1150,6 +1164,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
       fromPlaylist.add(true);
       _relatedSongsManager.clearRelatedSongs();
       smartPicks.value = {};
+      smartShuffleFrom.value = '';
       _clearPreloadedMarker();
 
       final trackToPlay = (idx >= 0 && idx < playlist.tracks.length)
@@ -1188,45 +1203,62 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   /// Smart shuffle's suggestions in the queue (Up Next offers + for them)
   /// and the playlist + adds them to.
   final smartPicks = ValueNotifier<Set<String>>({});
-  String smartShuffleFrom = '';
+
+  /// The playlist smart shuffle is playing ('' for none): its shuffle
+  /// button shows the smart shuffle icon.
+  final smartShuffleFrom = ValueNotifier<String>('');
 
   /// Smart shuffle: the playlist shuffled, playing at once; suggestions
-  /// arrive in the background, one after every 3 songs. The playlist itself
+  /// arrive in the background, one after every 2 songs. The playlist itself
   /// doesn't change.
   Future<void> smartShuffle(Playlist playlist) async {
     final shuffled = List.of(playlist.tracks)..shuffle();
-    await loadPlaylist(Playlist(tracks: shuffled, title: playlist.title),
+    // The list is shuffled already; shuffle mode left on from before (it's
+    // remembered, even after a restart) would make insertEvery skip the
+    // picks.
+    _queueManager.shuffle(false);
+    // loadPlaylist sets the queue before its first await; the first song
+    // loads while suggestions are found (not one after the other).
+    final loading = loadPlaylist(
+        Playlist(tracks: shuffled, title: playlist.title),
         doPlay: true);
     final first = _queueManager.tracks.firstOrNull?.id;
-    smartShuffleFrom = playlist.title;
+    smartShuffleFrom.value = playlist.title;
     smartPicks.value = {};
-    final picks = await _relatedSongsManager.smartPicks(
-        playlist.tracks, (shuffled.length ~/ 3).clamp(0, 30));
-    // Another playlist started meanwhile: these aren't for it.
-    if (_isDisposed || _queueManager.tracks.firstOrNull?.id != first) return;
-    _queueManager.insertEvery(3, picks);
-    smartPicks.value = {
-      for (final t in picks)
-        if (_queueManager.tracks.any((q) => q.id == t.id)) t.id
-    };
+    final placed = <String>{};
+    await _relatedSongsManager.smartPicks(
+        playlist.tracks, (shuffled.length ~/ 2).clamp(0, 30),
+        onPicks: (batch) {
+      // Another playlist started meanwhile: these aren't for it.
+      if (_isDisposed || _queueManager.tracks.firstOrNull?.id != first) return;
+      _queueManager.insertEvery(2, batch, placed: placed);
+      placed.addAll(batch.map((t) => t.id));
+      smartPicks.value = {
+        ...smartPicks.value,
+        for (final t in batch)
+          if (_queueManager.tracks.any((q) => q.id == t.id)) t.id
+      };
+    });
+    await loading;
   }
 
   @override
-  Future<void> addQueueItem(MediaItem mi) async =>
-      _queueManager.addTrack(mediaItemToTrack(mi));
+  Future<void> addQueueItem(MediaItem mi) => addQueueTrack(mediaItemToTrack(mi));
 
-  Future<void> addQueueTrack(Track track) async =>
-      _queueManager.addTrack(track);
+  Future<void> addQueueTrack(Track track) async => _remote
+      ? RemoteControl.instance.sendTracks('add', [track])
+      : _queueManager.addTrack(track);
 
   @override
   Future<void> addQueueItems(List<MediaItem> items,
-          {String queueName = 'Queue', bool atLast = false}) async =>
-      _queueManager.addTracks(items.map(mediaItemToTrack).toList(),
-          atLast: atLast);
+          {String queueName = 'Queue', bool atLast = false}) =>
+      addQueueTracks(items.map(mediaItemToTrack).toList(), atLast: atLast);
 
   Future<void> addQueueTracks(List<Track> tracks,
           {bool atLast = false}) async =>
-      _queueManager.addTracks(tracks, atLast: atLast);
+      _remote
+          ? RemoteControl.instance.sendTracks('add', tracks)
+          : _queueManager.addTracks(tracks, atLast: atLast);
 
   /// [title] is shown as "Enjoying From …"; without one (search, a single
   /// song) it's the source of the first track ("YouTube Music", "JioSaavn").
@@ -1242,11 +1274,25 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     }
   }
 
-  Future<void> addPlayNextItem(MediaItem item) async =>
-      _queueManager.addPlayNext(mediaItemToTrack(item));
+  Future<void> addPlayNextItem(MediaItem item) =>
+      addPlayNextTrack(mediaItemToTrack(item));
 
-  Future<void> addPlayNextTrack(Track track) async =>
-      _queueManager.addPlayNext(track);
+  Future<void> addPlayNextTrack(Track track) async => _remote
+      ? RemoteControl.instance.sendTracks('playNext', [track])
+      : _queueManager.addPlayNext(track);
+
+  /// Plays [tracks] from [idx], starting at [position] ("Move music here").
+  Future<void> playTracksAt(List<Track> tracks, int idx,
+      {required String title, Duration? position}) async {
+    await loadPlaylist(Playlist(tracks: tracks, title: title), idx: idx);
+    final t = _queueManager.currentTrack;
+    if (t != null) {
+      await _enqueuePlayTrack(t, doPlay: true, initialPosition: position);
+    }
+  }
+
+  /// Control mode (RemoteControl): another phone plays, this one sends.
+  bool get _remote => RemoteControl.instance.controlling != null;
 
   @override
   Future<void> insertQueueItem(int index, MediaItem mi) async =>

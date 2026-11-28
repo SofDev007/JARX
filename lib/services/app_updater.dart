@@ -96,8 +96,15 @@ class UpdateGate {
 
   static bool get blocked => requiredBuild.value > 0;
 
-  /// Called when something tries to play while [blocked].
+  /// The guided tour (at app start while [blocked]).
   static void showTour() => showingTour.value = true;
+
+  /// Says why nothing plays, with "Click here" to the bell page; set by
+  /// GlobalEventListener.
+  static VoidCallback? onPlayBlocked;
+
+  /// Something tried to play while [blocked] (also after closing the tour).
+  static void playBlocked() => (onPlayBlocked ?? showTour)();
 }
 
 /// Build number from a release tag like `v2.0.0+38` (0 when missing).

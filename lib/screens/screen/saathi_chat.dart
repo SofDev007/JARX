@@ -17,13 +17,16 @@ import 'package:Bloomee/screens/widgets/saathi_blob.dart';
 import 'package:Bloomee/screens/widgets/tip_overlay.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/services/account/account.dart';
+import 'package:Bloomee/services/ai/how_to.dart';
 import 'package:Bloomee/services/ai/saathi.dart';
 import 'package:Bloomee/services/recommendations/song_card.dart';
 import 'package:Bloomee/utils/load_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 
 const _quickChips = [
   "I'm sad",
@@ -63,6 +66,21 @@ class _Circle extends CustomClipper<Path> {
       Path()..addOval(Rect.fromCircle(center: c, radius: r));
   @override
   bool shouldReclip(_Circle old) => old.r != r || old.c != c;
+}
+
+/// When a message was sent: "10:42 pm" today, "Yesterday, 10:42 pm",
+/// else "21 Nov, 10:42 pm". Empty for chats saved before times were kept.
+String messageTime(DateTime at, DateTime now) {
+  if (at.millisecondsSinceEpoch == 0) return '';
+  final time = DateFormat('h:mm a').format(at).toLowerCase();
+  final days = DateTime(now.year, now.month, now.day)
+      .difference(DateTime(at.year, at.month, at.day))
+      .inDays;
+  if (days == 0) return time;
+  if (days == 1) return 'Yesterday, $time';
+  final day =
+      DateFormat(at.year == now.year ? 'd MMM' : 'd MMM yyyy').format(at);
+  return '$day, $time';
 }
 
 String _shown(String text) =>
@@ -312,6 +330,8 @@ class _SaathiChatPageState extends State<SaathiChatPage> {
                     _Bubble(m, mine: false),
                     if (m.helpline) const _Helpline(),
                     if (m.mix != null) _MixCard(m.mix!, colors: colors),
+                    if (howTos[m.howTo]?.clip case final clip?)
+                      _WatchHow(clip, colors: colors),
                   ],
                 ),
         );
@@ -436,7 +456,7 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Text(_shown(m.text),
         style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.4));
-    return Align(
+    final bubble = Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
         constraints:
@@ -466,7 +486,92 @@ class _Bubble extends StatelessWidget {
         ),
       ),
     );
+    final time = messageTime(m.at, DateTime.now());
+    if (time.isEmpty) return bubble;
+    return Column(
+      crossAxisAlignment:
+          mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        bubble,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 3, 6, 0),
+          child: Text(time,
+              style: const TextStyle(color: Colors.white38, fontSize: 11)),
+        ),
+      ],
+    );
   }
+}
+
+/// "Watch how": a short screen recording (assets/faq/) in a looping popup.
+class _WatchHow extends StatelessWidget {
+  const _WatchHow(this.clip, {required this.colors});
+  final String clip;
+  final (Color, Color) colors;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: colors.$1),
+          onPressed: () => showDialog(
+              context: context,
+              barrierColor: Colors.black87,
+              builder: (_) => _ClipDialog(clip)),
+          icon: const Icon(Icons.play_circle_fill_rounded),
+          label: const Text('Watch how'),
+        ),
+      );
+}
+
+class _ClipDialog extends StatefulWidget {
+  const _ClipDialog(this.clip);
+  final String clip;
+
+  @override
+  State<_ClipDialog> createState() => _ClipDialogState();
+}
+
+class _ClipDialogState extends State<_ClipDialog> {
+  late final VideoPlayerController _c = VideoPlayerController.asset(
+      widget.clip,
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true))
+    ..setLooping(true)
+    ..initialize().then((_) {
+      if (mounted) setState(() {});
+      _c.play();
+    });
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: _c.value.isInitialized
+                  ? AspectRatio(
+                      aspectRatio: _c.value.aspectRatio,
+                      child: VideoPlayer(_c))
+                  : const SizedBox(
+                      height: 240,
+                      child: Center(child: CircularProgressIndicator())),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close',
+                  style: TextStyle(color: Colors.white, fontSize: 16))),
+        ]),
+      );
 }
 
 class _Helpline extends StatelessWidget {
