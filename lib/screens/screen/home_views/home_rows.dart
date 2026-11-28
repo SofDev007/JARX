@@ -34,6 +34,7 @@ import 'package:Bloomee/screens/widgets/never_suggest_button.dart';
 import 'package:Bloomee/screens/widgets/up_next_panel.dart' show recReasonText;
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
+import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/services/meta_resolver/cross_plugin_resolver.dart';
 import 'package:Bloomee/services/player/related_songs_manager.dart';
 import 'package:Bloomee/services/recommendations/candidate_gatherer.dart';
@@ -1448,7 +1449,10 @@ class _ForYouRowState extends State<ForYouRow> {
         if (state.tracks.isEmpty || resolvers == 0 || !widget.homeReady) {
           return const SizedBox.shrink();
         }
-        final seed = state.tracks.first;
+        // The last song played (videos have their own suggestions).
+        final seed = state.tracks.firstWhere(
+            (t) => MediaKinds.of(t) == MediaKind.song,
+            orElse: () => state.tracks.first);
         final key = '${seed.id}|$resolvers';
         if (key != _key) {
           _key = key;
@@ -1462,8 +1466,9 @@ class _ForYouRowState extends State<ForYouRow> {
             builder: (context, blocked) {
               final picks = [
                 for (final p in snap.data ?? const <ForYouPick>[])
-                  if (!(blocked.data ?? const {})
-                      .contains(SuggestionBlocklist.keyOf(p.$1)))
+                  if (MediaKinds.of(p.$1) == MediaKind.song &&
+                      !(blocked.data ?? const {})
+                          .contains(SuggestionBlocklist.keyOf(p.$1)))
                     p
               ];
               return picks.isEmpty

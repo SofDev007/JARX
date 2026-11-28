@@ -1,6 +1,7 @@
 import 'package:Bloomee/services/account/sync.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/remote_control.dart';
+import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/screens/screen/account/account_gate.dart';
 import 'dart:async';
 import 'dart:io' as io;
@@ -200,6 +201,8 @@ Future<void> _initApp() async {
 
   Account.instance.state.addListener(onAccount);
   await Account.instance.start();
+  // YouTube categories: songs vs videos for Home and suggestions.
+  unawaited(MediaKinds.load());
   onAccount();
 }
 

@@ -253,6 +253,7 @@ class _MiniVideoState extends State<MiniVideo> {
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   bool get _shown => _visible && _resumed;
   StreamSubscription<bool>? _overlaySub;
+  StreamSubscription<Duration>? _seekSub;
   AppLifecycleListener? _lifecycle;
 
   /// No catching up until then (just after a jump or a new quality).
@@ -269,6 +270,7 @@ class _MiniVideoState extends State<MiniVideo> {
         .read<PlayerOverlayCubit>()
         .stream
         .listen((v) => _setShown(visible: v));
+    _seekSub = _engine.seekStream.listen(_followSeek);
     if (!widget.bare) PlayerVideo.fullScreen.addListener(_onFullScreen);
     if (!_waiting) {
       // Just after this build: taking a video over tells full screen.
@@ -283,6 +285,7 @@ class _MiniVideoState extends State<MiniVideo> {
   void dispose() {
     _sync?.cancel();
     _overlaySub?.cancel();
+    _seekSub?.cancel();
     _lifecycle?.dispose();
     PlayerVideo.fullScreen.removeListener(_onFullScreen);
     _keepScreenOn(false);
@@ -407,16 +410,27 @@ class _MiniVideoState extends State<MiniVideo> {
       await old?.dispose();
     } on PluginNotLoadedException {
       _noVideo(
-          'Install the YouTube Video plugin (Settings › Plugins) to watch videos.');
+          'Install the YouTube plugin (Settings › Plugins) to watch videos.');
     } catch (_) {
       _noVideo("Couldn't load the video right now.");
     }
   }
 
-  /// Follows the song: plays and pauses with it. A small gap is closed by
-  /// playing the picture a little faster or slower (no jump, so it never
-  /// freezes); only a big one (the song was moved, or the picture stalled)
-  /// jumps, and then it settles for a moment before checking again.
+  /// The song was moved (seek bar, double tap): the picture jumps to the
+  /// same moment right away, then gets a moment to load before checking.
+  void _followSeek(Duration to) {
+    final c = _c;
+    if (!mounted || c == null || !c.value.isInitialized) return;
+    c.seekTo(to);
+    _setSpeed(c, 1.0);
+    _settleUntil = DateTime.now().add(const Duration(milliseconds: 1500));
+  }
+
+  /// Follows the song: plays and pauses with it. A gap you'd notice
+  /// (over 250 ms) is closed by playing the picture slightly faster or
+  /// slower, and normal speed comes back once it's within 60 ms. In between
+  /// the speed is left alone: changing it every check made the picture
+  /// stutter. Only a big gap (the picture stalled) jumps.
   void _keepInTime() {
     final c = _c;
     if (!mounted || c == null || !c.value.isInitialized) return;
@@ -429,16 +443,15 @@ class _MiniVideoState extends State<MiniVideo> {
     }
     final songAt = engine.position;
     final ahead = (c.value.position - songAt).inMilliseconds;
-    if (ahead.abs() > 1000) {
-      c.seekTo(songAt + const Duration(milliseconds: 400));
+    if (ahead.abs() > 1500) {
+      // Loading from the jump takes a moment: aim a little ahead.
+      c.seekTo(songAt + const Duration(milliseconds: 300));
       _setSpeed(c, 1.0);
-      _settleUntil = DateTime.now().add(const Duration(seconds: 3));
-    } else {
-      _setSpeed(
-          c,
-          ahead.abs() < 80
-              ? 1.0
-              : (1 - ahead / 2000).clamp(0.9, 1.1).toDouble());
+      _settleUntil = DateTime.now().add(const Duration(seconds: 2));
+    } else if (ahead.abs() > 250) {
+      _setSpeed(c, ahead > 0 ? 0.95 : 1.05);
+    } else if (ahead.abs() < 60) {
+      _setSpeed(c, 1.0);
     }
   }
 
@@ -622,7 +635,7 @@ class _VideoSettings extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Text(
-                'Update the YouTube Video plugin (Settings › Plugins) '
+                'Update the YouTube plugin (Settings › Plugins) '
                 'for up to 1080p.',
                 style: TextStyle(color: Default_Theme.primaryColor2)),
           ),

@@ -2,6 +2,8 @@
 // music in total, per artist and per song, and how many times each song was
 // played. Only time actually played counts: jumps (seeks) and pauses don't.
 // Saved every 15 s and on each song change, in one small setting on the phone.
+// Videos that aren't songs (comedy, vlogs, podcasts: MediaKinds) are counted
+// on their own ([ListeningStats.videos]), never as music.
 
 import 'dart:async';
 import 'dart:convert';
@@ -11,6 +13,7 @@ import 'package:Bloomee/core/models/exported.dart';
 import 'package:Bloomee/core/models/track_signal.dart' show artistKeyOf;
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
+import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/services/player/player_engine.dart';
 
 typedef SongStat = ({String title, String artist, int plays, int ms});
@@ -29,9 +32,12 @@ const keptMonths = 24;
 /// size; top-N lists just sort the values.
 class ListeningStats {
   ListeningStats(this.since, this.totalMs, this.artists,
-      [Map<String, SongStat>? songs, Map<String, ListeningStats>? months])
+      [Map<String, SongStat>? songs,
+      Map<String, ListeningStats>? months,
+      Map<String, SongStat>? videos])
       : songs = songs ?? {},
-        months = months ?? {};
+        months = months ?? {},
+        videos = videos ?? {};
   final DateTime since;
   int totalMs;
 
@@ -45,6 +51,10 @@ class ListeningStats {
   /// Song id -> (title, artist, plays, ms).
   final Map<String, SongStat> songs;
 
+  /// Videos that aren't songs: id -> (title, channel, plays, ms). Not in
+  /// [totalMs], [artists] or [songs].
+  final Map<String, SongStat> videos;
+
   Map<String, dynamic> toJson() => {
         'since': since.toIso8601String(),
         'totalMs': totalMs,
@@ -54,6 +64,16 @@ class ListeningStats {
         },
         'songs': {
           for (final e in songs.entries)
+            e.key: {
+              't': e.value.title,
+              'a': e.value.artist,
+              'p': e.value.plays,
+              'ms': e.value.ms,
+            }
+        },
+        if (videos.isNotEmpty)
+          'videos': {
+          for (final e in videos.entries)
             e.key: {
               't': e.value.title,
               'a': e.value.artist,
@@ -82,6 +102,16 @@ class ListeningStats {
     return stats;
   }
 
+  static Map<String, SongStat> _stats(Object? m) => {
+        for (final e in (m as Map? ?? const {}).entries)
+          e.key as String: (
+            title: (e.value as Map)['t']?.toString() ?? '',
+            artist: (e.value as Map)['a']?.toString() ?? '',
+            plays: _int((e.value as Map)['p']),
+            ms: _int((e.value as Map)['ms']),
+          ),
+      };
+
   static ListeningStats _fromJson(Map j) => ListeningStats(
         DateTime.tryParse(j['since']?.toString() ?? '') ?? DateTime.now(),
         _int(j['totalMs']),
@@ -92,16 +122,10 @@ class ListeningStats {
               ms: _int((e.value as Map)['ms']),
             ),
         },
-        {
-          for (final e in (j['songs'] as Map? ?? const {}).entries)
-            e.key as String: (
-              title: (e.value as Map)['t']?.toString() ?? '',
-              artist: (e.value as Map)['a']?.toString() ?? '',
-              plays: _int((e.value as Map)['p']),
-              ms: _int((e.value as Map)['ms']),
-            ),
-        },
-      );
+        _stats(j['songs']),
+        null,
+        _stats(j['videos']),
+      )..separateVideos();
 
   /// Adds [o] (another phone's counts) into this record.
   void add(ListeningStats o) {
@@ -114,9 +138,14 @@ class ListeningStats {
       artists[e.key] =
           (name: e.value.name, ms: (mine?.ms ?? 0) + e.value.ms);
     }
-    for (final e in o.songs.entries) {
-      final mine = songs[e.key];
-      songs[e.key] = (
+    _addAll(songs, o.songs);
+    _addAll(videos, o.videos);
+  }
+
+  static void _addAll(Map<String, SongStat> to, Map<String, SongStat> from) {
+    for (final e in from.entries) {
+      final mine = to[e.key];
+      to[e.key] = (
         title: e.value.title,
         artist: e.value.artist,
         plays: (mine?.plays ?? 0) + e.value.plays,
@@ -125,8 +154,41 @@ class ListeningStats {
     }
   }
 
-  /// Counts [ms] and [plays] of [track] by [artist] here.
-  void count(String trackId, String title, String artist, int ms, int plays) {
+  /// Moves videos counted as songs (before build 56, or before YouTube's
+  /// category was known) out of the music: off [songs], [artists] and
+  /// [totalMs], into [videos]. Length is the average time per play.
+  void separateVideos() {
+    for (final e in songs.entries.toList()) {
+      final s = e.value;
+      final kind = MediaKinds.kindOf(
+          id: e.key,
+          title: s.title,
+          channel: s.artist,
+          seconds: s.ms ~/ (s.plays > 0 ? s.plays : 1) ~/ 1000);
+      if (kind != MediaKind.video) continue;
+      songs.remove(e.key);
+      _addAll(videos, {e.key: s});
+      totalMs = (totalMs - s.ms).clamp(0, totalMs);
+      final key = artistKeyOf(s.artist);
+      final a = artists[key];
+      if (a != null) {
+        a.ms - s.ms > 0
+            ? artists[key] = (name: a.name, ms: a.ms - s.ms)
+            : artists.remove(key);
+      }
+    }
+  }
+
+  /// Counts [ms] and [plays] of [track] by [artist] here; a [video] goes
+  /// to [videos] only.
+  void count(String trackId, String title, String artist, int ms, int plays,
+      {bool video = false}) {
+    if (video) {
+      _addAll(videos, {
+        trackId: (title: title, artist: artist, plays: plays, ms: ms)
+      });
+      return;
+    }
     totalMs += ms;
     final key = artistKeyOf(artist);
     if (key.isNotEmpty) {
@@ -145,11 +207,12 @@ class ListeningStats {
   /// Counts into the totals and into [now]'s month; months beyond
   /// [keptMonths] are dropped, oldest first.
   void countNow(DateTime now, String trackId, String title, String artist,
-      int ms, int plays) {
-    count(trackId, title, artist, ms, plays);
+      int ms, int plays,
+      {bool video = false}) {
+    count(trackId, title, artist, ms, plays, video: video);
     final month = monthKey(now);
     (months[month] ??= ListeningStats(DateTime(now.year, now.month), 0, {}))
-        .count(trackId, title, artist, ms, plays);
+        .count(trackId, title, artist, ms, plays, video: video);
     if (months.length > keptMonths) {
       final keys = months.keys.toList()..sort();
       for (final k in keys.take(months.length - keptMonths)) {
@@ -165,8 +228,20 @@ class ListeningStats {
           .toList();
 
   /// The [n] songs played most (by plays, then by time).
-  List<SongStat> topSongs(int n) {
-    final all = songs.values.toList()
+  List<SongStat> topSongs(int n) => _top(songs, n);
+
+  /// The [n] videos watched longest (by time, then by plays).
+  List<SongStat> topVideos(int n) => (videos.values.toList()
+        ..sort((x, y) =>
+            y.ms != x.ms ? y.ms.compareTo(x.ms) : y.plays.compareTo(x.plays)))
+      .take(n)
+      .toList();
+
+  /// Time spent on videos.
+  int get videoMs => videos.values.fold(0, (a, v) => a + v.ms);
+
+  static List<SongStat> _top(Map<String, SongStat> m, int n) {
+    final all = m.values.toList()
       ..sort((x, y) => y.plays != x.plays
           ? y.plays.compareTo(x.plays)
           : y.ms.compareTo(x.ms));
@@ -235,6 +310,8 @@ class ListeningTime {
     }
     if (track.id != _trackId) {
       unawaited(_flush());
+      // A YouTube video: learn whether it's music (once per video).
+      unawaited(MediaKinds.learn(track));
       _trackId = track.id;
       _track = track;
       _startPlay();
@@ -268,7 +345,8 @@ class ListeningTime {
       final stats = await load();
       final artist =
           track.artists.isEmpty ? '' : track.artists.first.name.trim();
-      stats.countNow(DateTime.now(), track.id, track.title, artist, ms, plays);
+      stats.countNow(DateTime.now(), track.id, track.title, artist, ms, plays,
+          video: MediaKinds.of(track) == MediaKind.video);
       await SettingsDAO(DBProvider.db)
           .putSettingStr(_key, jsonEncode(stats.toJson()));
     } catch (e) {
@@ -303,6 +381,8 @@ class ListeningTime {
 
   /// Everything counted so far (an empty record from today when nothing).
   static Future<ListeningStats> load() async {
+    // YouTube categories first: they decide what's a video.
+    await MediaKinds.load();
     try {
       final raw = await SettingsDAO(DBProvider.db).getSettingStr(_key);
       if (raw != null) return ListeningStats.fromJson(jsonDecode(raw) as Map);

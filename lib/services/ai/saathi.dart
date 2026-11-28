@@ -699,7 +699,7 @@ class Saathi {
         return "Couldn't find a video for \"$title\". Here's the song instead.\n"
             '${await playSong(title, artist)}';
       }
-      return 'The YouTube Video plugin is off, so here is the song.\n'
+      return 'The YouTube plugin is off, so here is the song.\n'
           '${await playSong(title, artist)}';
     }
     final wantArtist = _finder.normalized(artist);

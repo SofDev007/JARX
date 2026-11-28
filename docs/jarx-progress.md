@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 28 Nov 2026 (build 54 built and installed; build 55 in progress).
+Last updated: 29 Nov 2026 (build 56 built; 55 installed on the owner's phone).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -61,7 +61,7 @@ Server work alongside: bans survive account deletion, phone cap checked inside
 the write, AI report cap (20 a day per person), only the owner's sign-in can
 be the admin page.
 
-## Builds 45–54: queue, player, Jarvix, game, phone control
+## Builds 45–56: queue, player, Jarvix, game, phone control
 
 Build 45 was installed for testing but never released; 46–49 were test
 rounds on the phone. Builds 50–53 were released as compulsory updates.
@@ -74,6 +74,8 @@ rounds on the phone. Builds 50–53 were released as compulsory updates.
 | 52 | 2.2.7 | Ask Jarvix "how do I…" and get the steps plus a "Watch how" video |
 | 53 | 2.2.8 | Control JARX on your other phone from the device bar; Jarvix Hop game for everyone (hold the Jarvix bubble); offline search through downloaded songs |
 | 54 | 2.2.9 | Other phones in full: play anything on them (Control mode), live progress + seek, each phone's media volume, Move music here, rename phones, messages on the controlled phone; "On this phone" and the speaker picker removed |
+| 55 | 2.2.10 | Full-screen video: double-tap ±10 s, the next song's own video, queue beside the video |
+| 56 | 2.2.11 | Songs vs videos (Your corner "Top watched videos", suggestions kept apart), YouTube results with their own 16:9 picture + length + Music/Video tag, "YouTube Video" → "YouTube", smoother music video (seek follows at once, less stutter); plugin ytvideo v7 |
 
 ## How phone control works (54)
 
@@ -85,7 +87,7 @@ phone. In Control mode `BloomeeMusicPlayer` sends what it would play to the
 other phone instead (`RemoteControl.controlling`). Phone names are stored per
 phone model in the object. Nothing is polled over the network.
 
-## Build 55 (2.2.10): in progress
+## Build 55 (2.2.10): full-screen video
 
 Full-screen (landscape) music video:
 
@@ -108,6 +110,20 @@ full screen is never laid out. So it never switched songs. Full screen now
 loads each song's video itself. The video is handed over between the two
 players (`PlayerVideo.putDown` / `pickUp`), so going in or out of full screen
 never reloads it.
+
+## How songs and videos are told apart (56)
+
+`lib/services/media_kind.dart`: YouTube Music, JioSaavn and files are songs
+(unless over 20 minutes). YouTube (ytvideo) videos use YouTube's own
+category, asked once per video from plugin v7 with `"<id>#category"` (the
+plugin answers it as the album, id `yt-category`; plain ids are unchanged so
+older apps never see it) and kept in the setting `ytCategories1`. Until it is
+known: over 15 minutes = video, music words in the title or a music channel =
+song. Your corner keeps videos in `ListeningStats.videos`; the ranker only
+keeps candidates of the seed's kind; Home "For you" is songs only. Plugin v7
+also gives video tracks their own 16:9 thumbnail (it used to pick the
+channel's avatar). Mom's edition (build:MOM) will show YouTube results as big
+cards (option B of `jarx-releases/mockups/youtube-thumbnails-56.png`).
 
 ## Planned / later
 

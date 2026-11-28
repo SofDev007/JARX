@@ -91,7 +91,7 @@ const list = (v, n, len) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => c
  *  server: fixing a step never needs a new app. Only what the app really
  *  has (checked against build 53). */
 export const APP_GUIDE = `- Bottom bar: Home, Library, Search, Local, Offline. Settings: the gear at the top of Home.
-- Play a song: Search, type the name, tap the song. The chips under the search box pick where to search (YouTube Music, YouTube Video, JioSaavn...).
+- Play a song: Search, type the name, tap the song. The chips under the search box pick where to search (YouTube Music, YouTube, JioSaavn...).
 - Download one song: tap ⋮ next to the song, then Download. A whole playlist: open it (Library), tap the Download button at the top. Downloaded songs are in the Offline tab, which also has Pause all and Cancel all. Download only on Wi-Fi: Settings › Downloads › Download over › Wi-Fi.
 - Queue: swipe a song to the right to add it to the queue, or ⋮ › Add to queue / Play next. See what plays next: swipe up on the player. Close the player: swipe it down; the music keeps playing.
 - Playlists: Library › + to make one; ⋮ on a song › Add to Playlist. Bring playlists from Spotify, YouTube Music or a CSV file: Library › the import button next to +.
@@ -104,10 +104,11 @@ export const APP_GUIDE = `- Bottom bar: Home, Library, Search, Local, Offline. S
 - Control another phone: sign in with the same Google account on both phones and open JARX on both. In the player, tap the bar at the bottom › Your other phones: each phone's song with live progress (drag to seek), previous / play-pause / next, and its volume slider (the phone's own media volume). Tap the phone's name to rename it ("Didi's phone"). "Move music here" carries its song on this phone from the same second. "Control ▸" makes this phone its remote: anything they play in JARX (search, playlists, Play all, Shuffle, mixes) plays on that phone and this one is silent; the mini player turns blue, and "Back to this phone" in the player ends it. The other phone shows a message for each change ("Paused from …").
 - No internet: Search still finds downloaded songs (also from downloaded playlists) by name or artist.
 - Jarvix Hop, a game (people may call it the floppy or flappy game): hold the Jarvix blob, then tap 🎮 Jarvix Hop. Tap the screen to hop through the gaps between pillars made of their own songs (from what they played and Liked). Each pillar +1, each ♪ note +1, right through the middle of the gap = Perfect, +2 (Perfects in a row make a streak). From 5 points: a shield (saves one crash) and slow-mo. From 15 points the pillars move. Jarvix changes colour every 3 points. A crash shows the song they hit, with Play it, and a roast. Best score is kept on the phone; the speaker button mutes the game. No leaderboard or friends' scores yet. You can't open the game from the chat: tell them how. Tips: short taps, aim for the middle.
-- Music videos: search with YouTube Video, play the song, tap Play video above its name. Full screen has captions (CC) and video quality in its settings. Or ask Jarvix: "show me the video of …".
+- Music videos: search with YouTube, play the song, tap Play video above its name. Full screen has captions (CC) and video quality in its settings. Or ask Jarvix: "show me the video of …".
 - Equalizer: Settings › Player Settings › Equalizer.
 - Change how Home looks: Settings › Home layout.
-- Your corner (minutes listened, top artists this month): tap your photo on Home. Switch account: hold your photo, or Settings › Account.
+- Your corner (minutes listened, top artists and songs this month, and at the end "Top watched videos this month"): tap your photo on Home. Only songs count as music there: comedy, vlogs and podcasts from YouTube are listed as videos, never as top artists. Suggestions also keep them apart: a video is followed by other videos, a song by songs.
+- YouTube (the source once called "YouTube Video"): its results show the video's own picture, its length, and a Music or Video tag. Switch account: hold your photo, or Settings › Account.
 - Playlists and Liked sync to every phone you sign in on, by themselves.
 - Updates: the bell on Home shows a new version; tap Download update, then Install.
 - Music sources (plugins): Settings › Plugins. They update by themselves.

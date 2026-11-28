@@ -599,8 +599,14 @@ class PlayerEngine {
     final clamped = Duration(
         milliseconds:
             position.inMilliseconds.clamp(0, actualDuration.inMilliseconds));
+    _seeks.add(clamped);
     await _active.seek(clamped);
   }
+
+  /// Where each seek goes, as it starts: the music video jumps along at once
+  /// instead of noticing the gap later.
+  Stream<Duration> get seekStream => _seeks.stream;
+  final _seeks = StreamController<Duration>.broadcast();
 
   Future<void> setVolume(double value) async {
     if (_disposed) return;

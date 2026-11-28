@@ -285,12 +285,13 @@ void main() {
     test('no artists, no duration, blank titles: no crash, blanks dropped', () {
       final r = rankScenario(lofi, take: 10);
       expect(titles(r), isNot(contains('   ')));
+      // The hour-long "Lofi Rain Sounds" is a video now (build 56): not
+      // suggested after a song.
       expect(titles(r).toSet(), {
         'Snowman',
         'Cafe Study',
         'Rainy Days',
         'Night Walk',
-        'Lofi Rain Sounds'
       });
     });
 

@@ -30,7 +30,7 @@ const howTos = <String, HowTo>{
       clip: 'assets/faq/faq06_spotify_import.mp4'),
   'video': HowTo(
       'video',
-      'Search the song, pick YouTube Video above the results, play it and tap '
+      'Search the song, pick YouTube above the results, play it and tap '
           'Play video in the player. Or just tell me: "play the video of '
           'Kesariya".',
       clip: 'assets/faq/faq18_music_video.mp4'),
