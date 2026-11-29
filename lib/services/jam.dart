@@ -126,14 +126,6 @@ class JamSession {
     });
   }
 
-  /// Plays song [i] of the Jam Queue, for everyone.
-  void playAt(int i) {
-    final s = room.value;
-    final tracks = s?['tracks'] as List?;
-    if (s == null || tracks == null || i < 0 || i >= tracks.length) return;
-    send('load', {'tracks': tracks, 'idx': i, 'title': s['title'] ?? ''});
-  }
-
   /// The host lets [m] in, or not.
   void answer(JamMember m, {required bool letIn}) {
     _ws?.add(jsonEncode({'t': letIn ? 'approve' : 'deny', 'id': m.id}));

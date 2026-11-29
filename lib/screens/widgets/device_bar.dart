@@ -177,10 +177,16 @@ Future<void> showDevicesSheet(BuildContext context) async {
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (context) => SafeArea(
+    // Above the keyboard while typing a Jam code (it used to cover the box).
+    builder: (context) => Padding(
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+            maxHeight: (MediaQuery.sizeOf(context).height -
+                    MediaQuery.viewInsetsOf(context).bottom) *
+                0.85),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(
@@ -202,6 +208,7 @@ Future<void> showDevicesSheet(BuildContext context) async {
           ),
         ),
       ),
+    ),
     ),
   );
 }

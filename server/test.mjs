@@ -450,8 +450,12 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   const q = guest.got.at(-1).state.tracks;
   assert.deepEqual(q.map((x) => x.id), ['a', 'b', 'x', 'c']);
   assert.equal(q[2].by, 'Didi', 'the Jam Queue says who added it');
+  // Queued songs play right after the current one, first in first out
+  // (not at the end, after the suggestions).
   await room.webSocketMessage(host, JSON.stringify({ t: 'add', tracks: [t('z')] }));
-  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'b', 'x', 'c', 'z']);
+  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'b', 'z', 'x', 'c']);
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'add', tracks: [t('y')] }));
+  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'b', 'z', 'y', 'x', 'c']);
   // The queue changes without touching the song playing.
   await room.webSocketMessage(host, JSON.stringify({ t: 'queue', tracks: [t('b'), t('z'), t('x')], idx: 0 }));
   s = guest.got.at(-1).state;

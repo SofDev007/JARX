@@ -39,6 +39,11 @@
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme" />
+            <!-- Jam links are handled by JARX itself (MainActivity -> JamSession);
+                 Flutter's own deep linking sent them to the router: "Page Not Found". -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
             
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

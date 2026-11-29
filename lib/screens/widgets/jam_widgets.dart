@@ -160,7 +160,6 @@ class _JamSheet extends StatelessWidget {
                       _QrCode(jam.link),
                     ]),
                   ),
-                  const _JamQueue(),
                 ],
                 const SizedBox(height: 16),
                 Row(children: [
@@ -433,64 +432,6 @@ class _QrPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_QrPainter old) => old.qr != qr;
-}
-
-/// The Jam Queue in the Jam sheet: what's playing and the next songs
-/// (everyone's, with who added them). Tap one to play it for everyone.
-class _JamQueue extends StatelessWidget {
-  const _JamQueue();
-
-  @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<Map<String, dynamic>?>(
-        valueListenable: JamSession.instance.room,
-        builder: (context, s, _) {
-          final tracks = (s?['tracks'] as List? ?? const []).cast<Map>();
-          final idx = (s?['idx'] as num?)?.toInt() ?? 0;
-          if (tracks.isEmpty) return const SizedBox.shrink();
-          final shown = tracks.skip(idx).take(6).toList();
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _JamSheet._section(
-                'JAM QUEUE · ${tracks.length - idx} ${tracks.length - idx == 1 ? 'song' : 'songs'}'),
-            for (final (i, t) in shown.indexed)
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: i == 0
-                    ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        JamSession.instance.playAt(idx + i);
-                      },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(children: [
-                    SizedBox(
-                      width: 22,
-                      child: i == 0
-                          ? const Icon(Icons.graphic_eq_rounded,
-                              color: _pink, size: 17)
-                          : Text('$i',
-                              style: TextStyle(color: _muted, fontSize: 12)),
-                    ),
-                    Expanded(
-                      child: Text('${t['title']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: i == 0 ? _pink : _txt,
-                              fontSize: 13.5,
-                              fontWeight:
-                                  i == 0 ? FontWeight.w700 : FontWeight.w500)),
-                    ),
-                    if (t['by'] != null)
-                      Text('  added by ${t['by']}',
-                          style: TextStyle(color: _muted, fontSize: 11)),
-                  ]),
-                ),
-              ),
-          ]);
-        },
-      );
 }
 
 /// In "Playing on", above the other phones: "Start a Jam" (and a box to

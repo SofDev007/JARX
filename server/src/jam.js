@@ -165,11 +165,14 @@ export class JamRoom {
       case 'add':
       case 'playNext': {
         if (!old) return;
-        // Who added it shows in the Jam Queue.
-        const add = tracksOf(m.tracks).map((t) => ({ ...t, by: me.name }));
-        const tracks = m.t === 'add'
-          ? [...old.tracks, ...add]
-          : [...old.tracks.slice(0, old.idx + 1), ...add, ...old.tracks.slice(old.idx + 1)];
+        // Who added it shows in the Jam Queue. Queued songs ('add') play
+        // right after the current one, first in first out, before the rest
+        // of the list and the suggestions (like outside a Jam); 'playNext'
+        // jumps ahead of them.
+        const add = tracksOf(m.tracks).map((t) => ({ ...t, by: me.name, q: m.t === 'add' }));
+        let at = old.idx + 1;
+        if (m.t === 'add') while (old.tracks[at]?.q) at++;
+        const tracks = [...old.tracks.slice(0, at), ...add, ...old.tracks.slice(at)];
         s = { ...old, tracks: tracks.slice(0, MAX_TRACKS) };
         break;
       }
