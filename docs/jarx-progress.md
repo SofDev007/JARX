@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 29 Nov 2026 (build 59 built).
+Last updated: 29 Nov 2026 (build 59 rebuilt with the phone-vs-laptop updater filter).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
