@@ -50,6 +50,14 @@ class AppUpdater {
 /// release stops playing songs until it updates.
 const requiredMarker = '<!-- jarx:required -->';
 
+/// Whether release [r] carries a file for this device ([os] is
+/// `Platform.operatingSystem`): phones only see releases with a
+/// `jarx_android_…apk`, the laptop only those with a `…windows…` installer.
+/// Phone and laptop share build numbers, so a laptop-only release never
+/// offers phones an update (or blocks them when compulsory), and back.
+bool forDevice(Map r, String os) => (r['assets'] as List? ?? const [])
+    .any((a) => '${(a as Map)['name']}'.toLowerCase().contains(os));
+
 /// Whether release [tag] (`v2.1.5+43`) is newer than the installed
 /// [version] + [build]: the version decides first, then the build. Rounds
 /// can share a build number (2.1.2+43 → 2.1.5+43), so the build alone isn't

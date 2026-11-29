@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:Bloomee/services/app_updater.dart' show notesSince, requiredTagIn;
+import 'package:Bloomee/services/app_updater.dart' show forDevice, notesSince, requiredTagIn;
 import 'dart:developer';
 import 'dart:io';
 import 'package:http/http.dart' as http;
@@ -175,7 +175,11 @@ Future<Map<String, dynamic>> githubUpdate(
     log("GitHub response status code: ${response.statusCode}",
         name: 'UpdaterTools');
     if (response.statusCode == 200) {
-      final releases = json.decode(response.body) as List;
+      // Only releases with a file for this device count (newest, notes,
+      // compulsory), see forDevice.
+      final releases = (json.decode(response.body) as List)
+          .where((r) => forDevice(r as Map, Platform.operatingSystem))
+          .toList();
       final Map<String, dynamic> data = releases.cast<Map<String, dynamic>>().firstWhere(
           (r) => r['draft'] != true && r['prerelease'] != true,
           orElse: () => throw Exception('No full release yet'));

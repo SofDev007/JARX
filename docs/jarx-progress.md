@@ -78,7 +78,7 @@ rounds on the phone. Builds 50–53 were released as compulsory updates.
 | 56 | 2.2.11 | Songs vs videos (Your corner "Top watched videos", suggestions kept apart), YouTube results with their own 16:9 picture + length + Music/Video tag, "YouTube Video" → "YouTube", smoother music video (seek follows at once, less stutter); plugin ytvideo v7 |
 | 57 | 2.2.12 | Jam: listen together (any accounts, up to 8 phones) with link + QR + scan; video keeps playing under the notification panel |
 | 58 | 2.3.2 | Jam: host lets people in (animated request/waiting/joined), join by typing the code, shared Jam Queue (Up Next = "Jam Queue", queue edits shared, who added what), no autoplay when starting a Jam; fix: the phone that picked a song kept the old one |
-| 59 | 2.3.3 | Jam fixes: links no longer open "Page Not Found" (Flutter deep linking off), queued songs play right after the current one in a Jam, code box above the keyboard; Jam Queue section removed from the Jam sheet |
+| 59 | 2.3.3 | Jam fixes: links no longer open "Page Not Found" (Flutter deep linking off), queued songs play right after the current one in a Jam, code box above the keyboard; Jam Queue section removed from the Jam sheet; updater only counts releases with a file for this device (APK for phones, `windows` installer for the laptop) |
 
 ## How phone control works (54)
 
