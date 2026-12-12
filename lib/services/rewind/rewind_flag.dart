@@ -27,8 +27,9 @@ class RewindFlag {
   /// The year to show the tile for, or null (no tile).
   static final year = ValueNotifier<int?>(null);
 
-  /// Christmas snow on Home (admin switch "Christmas snow").
-  static final snow = ValueNotifier<bool>(false);
+  /// Christmas mode (admin switch "Christmas"): the Home card, snow, fairy
+  /// lights, Jarvix's hat and Christmas chat.
+  static final christmas = ValueNotifier<bool>(false);
 
   /// Reads the owner's switches (GET /flags); the last answer is kept for
   /// offline starts.
@@ -42,7 +43,8 @@ class RewindFlag {
     void apply() {
       final y = rewindDevBuild ? (rewindYearFor(now!) ?? now.year) : rewindYearFor(now!);
       year.value = (rewindDevBuild || flags['rewind'] == true) ? y : null;
-      snow.value = flags['snow'] == true;
+      // 'snow' was the switch's first name (servers before the rename).
+      christmas.value = flags['christmas'] == true || flags['snow'] == true;
     }
 
     apply();

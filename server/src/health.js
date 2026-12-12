@@ -16,7 +16,7 @@ export const FAIL_SHARE = 0.2;
 export const MIN_PHONES = 3;
 const MIN_PLAYS = 10;
 
-export const FLAGS = { rewind: ['off', 'me', 'everyone'], snow: ['off', 'me', 'everyone'] };
+export const FLAGS = { rewind: ['off', 'me', 'everyone'], christmas: ['off', 'me', 'everyone'] };
 
 async function flag(env, name) {
   const row = await env.DB.prepare('SELECT value FROM app_flags WHERE name = ?').bind(name).first();

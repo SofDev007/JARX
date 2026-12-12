@@ -165,6 +165,36 @@ class MainActivity : AudioServiceActivity() {
 
                 override fun onCancel(args: Any?) = releaseVisualizer()
             })
+        // Christmas: a shake of the phone (more snow). Listens to the
+        // accelerometer only while Dart listens (snow on screen, app open).
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "jarx/shake")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var listener: android.hardware.SensorEventListener? = null
+                private val sm get() = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
+
+                override fun onListen(args: Any?, events: EventChannel.EventSink) {
+                    val sensor = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+                    var last = 0L
+                    listener = object : android.hardware.SensorEventListener {
+                        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                            val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])
+                            val g = Math.sqrt((x * x + y * y + z * z).toDouble()) / 9.81
+                            val now = System.currentTimeMillis()
+                            if (g > 2.3 && now - last > 700) {
+                                last = now
+                                events.success(g)
+                            }
+                        }
+                        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+                    }
+                    sm.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+                }
+
+                override fun onCancel(args: Any?) {
+                    listener?.let { sm.unregisterListener(it) }
+                    listener = null
+                }
+            })
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jarx/audio_effects")
             .setMethodCallHandler { call, result ->
                 val session = call.arguments as Int

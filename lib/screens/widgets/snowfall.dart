@@ -1,4 +1,4 @@
-// Christmas snow (admin switch "Christmas snow", RewindFlag.snow): a mild
+// Christmas snow (admin switch "Christmas snow", RewindFlag.christmas): a mild
 // snowfall over the main tabs. Each flake's place is worked out from the
 // time alone, so a dropped frame never makes it jump or stutter; three depth
 // layers are three draw calls per frame. It stops while the full player
@@ -20,7 +20,7 @@ class SnowfallHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-        valueListenable: RewindFlag.snow,
+        valueListenable: RewindFlag.christmas,
         builder: (context, on, _) {
           if (!on || MediaQuery.of(context).disableAnimations) {
             return const SizedBox.shrink();
