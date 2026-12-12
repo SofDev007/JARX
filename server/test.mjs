@@ -246,7 +246,10 @@ assert.deepEqual(c1.body.mix.moods, ['dance'], 'unknown moods dropped');
 assert.deepEqual(c1.body.mix.songs, [{ title: 'Brown Munde', artist: 'AP Dhillon' }], 'empty songs dropped');
 const sys = aiCalls[0].messages[0].content;
 assert.match(sys, /Excuses — AP Dhillon/, 'playlists reach the AI');
-assert.match(sys, /Download one song: tap ⋮ next to the song, then Download/, 'the JARX guide reaches the AI');
+assert.doesNotMatch(sys, /Download one song: tap ⋮/, 'no JARX guide for a music ask (62: smaller asks)');
+aiCalls = [];
+await say('how do i download a song?');
+assert.match(aiCalls[0].messages[0].content, /Download one song: tap ⋮ next to the song, then Download/, 'the JARX guide reaches the AI for a how-to');
 assert.match(sys, /You are Jarvix,/, 'named Jarvix');
 assert.match(sys, /likes Punjabi/, 'memory reaches the AI');
 assert.doesNotMatch(sys, /friend@x\.com|Friend/, 'name and email never sent');
@@ -259,10 +262,10 @@ assert.equal((await call('POST', '/ai/chat', { token: ft, body: { messages: [] }
 // Every provider down: 503, and it doesn't count.
 aiAnswer = () => 'not json';
 assert.equal((await say('hello')).status, 503);
-assert.equal(db.prepare("SELECT chats FROM ai_usage WHERE user_id = 'f1'").get().chats, 2, 'failed call refunded');
+assert.equal(db.prepare("SELECT chats FROM ai_usage WHERE user_id = 'f1'").get().chats, 3, 'failed call refunded');
 
 // Daily limit.
-env.AI_DAILY_LIMIT = '3';
+env.AI_DAILY_LIMIT = '4';
 aiAnswer = () => JSON.stringify({ reply: 'ok' });
 assert.equal((await say('one more')).status, 200);
 const lim = await say('and another');
@@ -296,6 +299,60 @@ assert.equal((await call('POST', '/ai/report', { token: p1, body: { reply: 'one 
 aiAnswer = () => JSON.stringify({ reply: 'Here it is', play: { title: 'Aadat', artist: 'Jal', video: true } });
 assert.equal((await say('show me the video of aadat')).body.play.video, true, 'video flag passes through');
 
+
+// 62: Jarvix actions: only known ones, values checked, at most 4.
+{
+  aiAnswer = () => JSON.stringify({ reply: 'Done, volume at 40.', actions: [
+    { do: 'volume', percent: 140 }, { do: 'deleteAll' }, { do: 'repeat', mode: 'forever' },
+    { do: 'sleep', minutes: '30' }, { do: 'open', screen: 'equalizer' }, { do: 'queue', title: ' Tum Hi Ho ', artist: 'Arijit', next: true },
+    { do: 'like' }] });
+  const act = await say('volume 40 and sleep in 30');
+  assert.deepEqual(act.body.actions, [{ do: 'volume', percent: 100 }, { do: 'sleep', minutes: 30 },
+    { do: 'open', screen: 'equalizer' }, { do: 'queue', title: 'Tum Hi Ho', artist: 'Arijit', next: true }]);
+  aiAnswer = () => JSON.stringify({ reply: '', actions: [{ do: 'pause' }] });
+  const quiet = await say('shh');
+  assert.equal(quiet.status, 200, 'an answer that only acts is a real answer');
+  assert.equal(quiet.body.reply, 'Done. 👍');
+  const { intentOf, systemPrompt, cleanActions } = await import('./src/ai.js');
+  assert.deepEqual(intentOf('kuch romantic sunao'), { music: true, howTo: false });
+  assert.deepEqual(intentOf('how do I start a jam'), { music: false, howTo: true });
+  assert.deepEqual(intentOf('hi'), { music: false, howTo: false });
+  assert.deepEqual(cleanActions([{ do: 'addToPlaylist', playlist: '' }, { do: 'shuffle', on: 'yes' }]), [{ do: 'shuffle', on: false }]);
+  // A big library: "hi" now asks for far less than the old ~8k tokens.
+  const big = { playlists: Object.fromEntries(Array.from({ length: 15 }, (_, p) =>
+    ['List ' + p, Array.from({ length: 25 }, (_, i) => `Some Song Title ${i} - Arijit Singh, Pritam`)])),
+    recent: Array.from({ length: 20 }, (_, i) => `Song ${i} - Artist`), memory: ['likes old songs'] };
+  const hi = systemPrompt(big, intentOf('hi'));
+  const mix = systemPrompt(big, intentOf('play something romantic'));
+  assert.ok(hi.length / 4 < 3000, `chat prompt ~${Math.round(hi.length / 4)} tokens`);
+  assert.ok(mix.length / 4 < 4500, `mix prompt ~${Math.round(mix.length / 4)} tokens`);
+  assert.ok(!hi.includes('Bottom bar: Home'), 'no guide for chat');
+  console.log(`prompt sizes: chat ~${Math.round(hi.length / 4)}, mix ~${Math.round(mix.length / 4)} tokens`);
+}
+
+// 62: provider order. Plain chat → Groq's fast model first; a full model (429)
+// → the other Groq model, then Workers AI, OpenRouter last.
+{
+  const { complete } = await import('./src/ai.js');
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body);
+    seen.push(`${new URL(url).host} ${b.model}`);
+    if (b.model === 'openai/gpt-oss-20b') return new Response('rate limited', { status: 429 });
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'from ' + b.model }) } }] });
+  };
+  const e2 = { ...env, GROQ_KEY: 'k', OPENROUTER_KEY: 'k', GROQ_MODEL: 'openai/gpt-oss-120b', GROQ_FAST_MODEL: 'openai/gpt-oss-20b' };
+  const r = await complete(e2, [{ role: 'user', content: 'hi' }], 100, () => true, { big: false });
+  assert.equal(r.reply, 'from openai/gpt-oss-120b');
+  assert.deepEqual(seen, ['api.groq.com openai/gpt-oss-20b', 'api.groq.com openai/gpt-oss-120b']);
+  seen.length = 0;
+  globalThis.fetch = async (url, init) => { seen.push(new URL(url).host); return new Response('x', { status: 500 }); };
+  aiAnswer = () => JSON.stringify({ reply: 'from workers ai' });
+  assert.equal((await complete(e2, [{ role: 'user', content: 'hi' }], 100)).reply, 'from workers ai', 'Workers AI before OpenRouter');
+  assert.deepEqual(seen, ['api.groq.com', 'api.groq.com'], 'OpenRouter not needed');
+  globalThis.fetch = realFetch;
+}
 
 // Mood tags: asked once, then shared from the cache; unknown songs stored empty.
 aiCalls = [];

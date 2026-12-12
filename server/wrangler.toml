@@ -16,6 +16,9 @@ APPROVAL = "on"
 AI_DAILY_LIMIT = "100"
 AI_TAG_LIMIT = "300"
 GROQ_MODEL = "openai/gpt-oss-120b"
+# Plain chat goes to this one first (faster, and Groq's free per-minute budget
+# is per model, so chat and mixes don't use up each other's).
+GROQ_FAST_MODEL = "openai/gpt-oss-20b"
 OPENROUTER_MODEL = "openrouter/free"
 CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 

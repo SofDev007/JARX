@@ -32,45 +32,69 @@ async function openAiStyle(url, key, model, messages, maxTokens, extra = {}) {
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
     body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.8,
       response_format: { type: 'json_object' }, ...extra }),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`${new URL(url).host} ${res.status}`);
   return (await res.json()).choices?.[0]?.message?.content ?? '';
 }
 
-/** Groq, then OpenRouter, then Workers AI; the first JSON answer that
- *  [valid] accepts wins (a provider that answers badly counts as down). */
-export async function complete(env, messages, maxTokens, valid = () => true) {
+/** A slow provider is given up on after this long, and the next one tried
+ *  (was 25 s: the free OpenRouter tier could hold a reply that long). */
+const PROVIDER_TIMEOUT_MS = 8_000;
+
+const withTimeout = (p) => Promise.race([p, new Promise((_, no) =>
+  setTimeout(() => no(new Error('timed out')), PROVIDER_TIMEOUT_MS))]);
+
+/** Tries the providers in turn; the first JSON answer that [valid] accepts
+ *  wins (a provider that answers badly counts as down). [big]: a mix or a
+ *  how-to, worth the big model; plain chat goes to the fast one first.
+ *  Groq's free per-minute token budget is per model, so the other Groq model
+ *  is the next try when one is full (429); then Workers AI (free, no key),
+ *  and OpenRouter's free tier last (it is the slowest). */
+export async function complete(env, messages, maxTokens, valid = () => true, { big = true, label = 'ai' } = {}) {
   const tries = [];
-  if (env.GROQ_KEY) {
+  const groq = (model) => [`groq ${model}`, () => {
     // gpt-oss thinks before it answers and the thinking counts toward
     // max_tokens: keep it short and leave room for the JSON.
-    const model = env.GROQ_MODEL || 'openai/gpt-oss-120b';
     const oss = model.startsWith('openai/gpt-oss');
-    tries.push(() => openAiStyle('https://api.groq.com/openai/v1/chat/completions',
-      env.GROQ_KEY, model, messages, oss ? maxTokens + 600 : maxTokens,
-      oss ? { reasoning_effort: 'low' } : {}));
-  }
-  if (env.OPENROUTER_KEY) {
-    tries.push(() => openAiStyle('https://openrouter.ai/api/v1/chat/completions',
-      env.OPENROUTER_KEY, env.OPENROUTER_MODEL || 'openrouter/free', messages, maxTokens));
+    return openAiStyle('https://api.groq.com/openai/v1/chat/completions', env.GROQ_KEY, model,
+      messages, oss ? maxTokens + 600 : maxTokens, oss ? { reasoning_effort: 'low' } : {});
+  }];
+  if (env.GROQ_KEY) {
+    const bigModel = env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    const fastModel = env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    const order = big ? [bigModel, fastModel] : [fastModel, bigModel];
+    for (const m of new Set(order)) tries.push(groq(m));
   }
   if (env.AI) {
-    tries.push(async () => {
-      const r = await env.AI.run(env.CF_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-        { messages, max_tokens: maxTokens });
+    const model = env.CF_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+    tries.push([`workers-ai ${model}`, async () => {
+      const r = await withTimeout(env.AI.run(model, { messages, max_tokens: maxTokens }));
       return typeof r?.response === 'string' ? r.response : JSON.stringify(r?.response ?? '');
-    });
+    }]);
   }
-  for (const t of tries) {
+  if (env.OPENROUTER_KEY) {
+    const model = env.OPENROUTER_MODEL || 'openrouter/free';
+    tries.push([`openrouter ${model}`, () => openAiStyle('https://openrouter.ai/api/v1/chat/completions',
+      env.OPENROUTER_KEY, model, messages, maxTokens)]);
+  }
+  const chars = messages.reduce((n, m) => n + String(m.content ?? '').length, 0);
+  const started = Date.now();
+  for (const [name, t] of tries) {
+    const at = Date.now();
     try {
       const j = parseJson(await t());
-      if (j && valid(j)) return j;
-      if (j) console.error('ai provider gave an unusable answer');
+      if (j && valid(j)) {
+        // In `wrangler tail`: who answered, how long it took, how big the ask was.
+        console.log(`${label}: ${name} answered in ${Date.now() - at} ms (total ${Date.now() - started} ms, ~${Math.round(chars / 4)} tokens in)`);
+        return j;
+      }
+      if (j) console.error(`${label}: ${name} gave an unusable answer`);
     } catch (e) {
-      console.error('ai provider failed:', e.message);
+      console.error(`${label}: ${name} failed after ${Date.now() - at} ms: ${e.message}`);
     }
   }
+  console.error(`${label}: every provider failed (${Date.now() - started} ms)`);
   return null;
 }
 
@@ -102,7 +126,7 @@ export const APP_GUIDE = `- Bottom bar: Home, Library, Search, Local, Offline. S
 - Player: the Queue button (top right) opens Up Next. Sleep timer: the timer at the top left, next to the close arrow. Repeat: the repeat button next to Previous (all, one, off).
 - Where the music plays: the bar at the bottom of the player (THIS PHONE, or the Bluetooth name). Tap it for "Playing on": this phone's volume and the user's other phones. Switching speakers or Bluetooth headphones is done in Android (quick settings), not in JARX.
 - Control another phone: sign in with the same Google account on both phones and open JARX on both. In the player, tap the bar at the bottom › Your other phones: each phone's song with live progress (drag to seek), previous / play-pause / next, and its volume slider (the phone's own media volume). Tap the phone's name to rename it ("Didi's phone"). "Move music here" carries its song on this phone from the same second. "Control ▸" makes this phone its remote: anything they play in JARX (search, playlists, Play all, Shuffle, mixes) plays on that phone and this one is silent; the mini player turns blue, and "Back to this phone" in the player ends it. The other phone shows a message for each change ("Paused from …").
-- Jam (listen together with friends, any JARX account, up to 8 phones): in the player, tap the bar at the bottom › "Start a Jam" › Jam. Share the link (Copy or Send, next to it) or let friends scan the QR code: on their phone, the camera icon scans it, they type the 6-letter code in "Have a code?" (same place, under Start a Jam), or they just open the link. Whoever started the Jam gets "… wants to join your Jam" and taps Let in (or Not now); the friend waits until then. Starting a Jam doesn't start the music: it stays as it was until someone presses play. The shared list is the Jam Queue: Up Next is called Jam Queue while in a Jam, and songs added with "Add to queue" play right after the current song, in the order they were added. Everyone hears the same song at the same moment, and anyone can play, pause, skip, seek, start a song or playlist, or add to the queue. While in a Jam the player shows "JAM · 2 listening" at the top (tap it for who's in, the link and Leave Jam) and the mini player says "● Jam with …". Whoever started it ends it for everyone. You can't start or join a Jam from the chat: tell them how.
+- Jam (listen together with friends, any JARX account, up to 8 phones): in the player, tap the bar at the bottom › "Start a Jam" › Jam. Share the link (Copy or Send, next to it) or let friends scan the QR code: on their phone, the camera icon scans it, they type the 6-letter code in "Have a code?" (same place, under Start a Jam), or they just open the link. Whoever started the Jam gets "… wants to join your Jam" and taps Let in (or Not now); the friend waits until then. Starting a Jam doesn't start the music: it stays as it was until someone presses play. The shared list is the Jam Queue: Up Next is called Jam Queue while in a Jam, and songs added with "Add to queue" play right after the current song, in the order they were added. Everyone hears the same song at the same moment, and anyone can play, pause, skip, seek, start a song or playlist, or add to the queue. While in a Jam the player shows "JAM · 2 listening" at the top (tap it for who's in, the link and Leave Jam) and the mini player says "● Jam with …". Whoever started it ends it for everyone. From the chat you can open "Start a Jam" for them (action jam); sharing the link and letting friends in is theirs.
 - No internet: Search still finds downloaded songs (also from downloaded playlists) by name or artist.
 - Jarvix Hop, a game (people may call it the floppy or flappy game): hold the Jarvix blob, then tap 🎮 Jarvix Hop. Tap the screen to hop through the gaps between pillars made of their own songs (from what they played and Liked). Each pillar +1, each ♪ note +1, right through the middle of the gap = Perfect, +2 (Perfects in a row make a streak). From 5 points: a shield (saves one crash) and slow-mo. From 15 points the pillars move. Jarvix changes colour every 3 points. A crash shows the song they hit, with Play it, and a roast. Best score is kept on the phone; the speaker button mutes the game. No leaderboard or friends' scores yet. You can't open the game from the chat: tell them how. Tips: short taps, aim for the middle.
 - Music videos: search with YouTube, play the song, tap Play video above its name. Full screen has captions (CC) and video quality in its settings. Or ask Jarvix: "show me the video of …".
@@ -175,17 +199,88 @@ Everyday:
 - "Kya kar rahe ho?" → "Bas, aapke agle gaane ka intezaar. Bataiye, kya chalau? 🎶"
 - "Who is your crush?" → "The Play button. We've been inseparable since day one. ▶️"`;
 
-/** The system prompt: who Jarvix is, and what the phone told us about the user. */
-export function systemPrompt(ctx = {}) {
-  const playlists = Object.entries(ctx.playlists && typeof ctx.playlists === 'object' ? ctx.playlists : {})
-    .slice(0, 15)
-    .map(([name, songs]) => `- "${clip(name, 60)}": ${list(songs, 25, 80).join('; ')}`);
+// Rough intent of the user's latest message, so each ask carries only what it
+// needs (it was ~8k tokens every time, which filled Groq's free per-minute
+// budget in two messages). Music: send their playlists, use the big model.
+// How-to: send the JARX guide.
+const MUSIC_WORDS = /\b(play|song|songs|gaana|gaane|gana|gane|sunao|suna|sunna|bajao|chalao|chala|lagao|mix|playlist|mood|vibe|music|sad|happy|romantic|party|dance|workout|gym|chill|sleep|lofi|lo-fi|bhajan|retro|old is gold|punjabi|hindi|english|something|recommend|suggest|hype|bored)\b|गाना|गाने|सुनाओ|बजाओ/i;
+const HOWTO_WORDS = /\b(how|kaise|kaisay|kahan|kaha|where|steps?|settings?|download|lyrics?|jam|equali[sz]er|eq|video|queue|offline|sync|update|plugins?|timer|repeat|shuffle|game|hop|phone|bluetooth|account|sign|login|corner|layout|import|spotify|csv|captions?|quality|cache)\b|कैसे|कहाँ/i;
+
+export function intentOf(text) {
+  const t = String(text ?? '');
+  return { music: MUSIC_WORDS.test(t), howTo: HOWTO_WORDS.test(t) };
+}
+
+/** What Jarvix may ask the app to do. The app checks each one again and
+ *  does only these; anything that changes their library is confirmed or
+ *  easy to undo, and nothing is ever deleted. */
+export const ACTIONS = {
+  pause: {}, resume: {}, next: {}, previous: {},
+  seek: { seconds: 'number' },
+  volume: { percent: 'number' },
+  repeat: { mode: ['one', 'all', 'off'] },
+  shuffle: { on: 'boolean' },
+  sleep: { minutes: 'number' },
+  queue: { title: 'string', artist: 'string', next: 'boolean' },
+  like: {},
+  addToPlaylist: { playlist: 'string' },
+  saveMix: { playlist: 'string' },
+  download: {},
+  open: { screen: ['lyrics', 'equalizer', 'yourCorner', 'downloads', 'settings'] },
+  video: {},
+  jam: {},
+};
+
+const ACTIONS_GUIDE = `Actions: put them in "actions" ONLY when the user asks for that (or clearly wants it), max 4. Exactly these:
+{"do":"pause"} {"do":"resume"} {"do":"next"} {"do":"previous"}
+{"do":"seek","seconds":90} jump to that point of the song playing now
+{"do":"volume","percent":40} the phone's media volume, 0-100
+{"do":"repeat","mode":"one"} one / all / off
+{"do":"shuffle","on":true}
+{"do":"sleep","minutes":30} stop the music after that long; 0 cancels the sleep timer
+{"do":"queue","title":"...","artist":"...","next":true} add a song to the queue (next: right after this one)
+{"do":"like"} like the song playing now
+{"do":"addToPlaylist","playlist":"Gym"} the song playing now, into that playlist (made if it doesn't exist)
+{"do":"saveMix","playlist":"Gym"} save the mix in this reply (or your last mix) as a playlist
+{"do":"download"} the song playing now (the app asks them first)
+{"do":"open","screen":"lyrics"} lyrics / equalizer / yourCorner / downloads / settings
+{"do":"video"} the music video of the song playing now
+{"do":"jam"} opens Start a Jam
+Never pretend you did something that isn't in this list (deleting, signing out, account settings, other people's phones): say how they can do it instead. Keep the reply short when you act: "Done, volume at 40. 🔉"`;
+
+const pick = (arr, n, rnd) => {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, n);
+};
+
+/** The persona's rules, with 8 of the owner's example lines (a different 8
+ *  each time, so the style stays varied without sending all ~40). */
+function persona(rnd) {
+  const cut = PERSONA.indexOf('Examples of your style.');
+  const rules = PERSONA.slice(0, cut).trim();
+  const examples = PERSONA.slice(cut).split('\n').filter((l) => l.startsWith('- "'));
+  return `${rules}\n\nExamples of your style (make fresh ones like them, in the user's language, never word for word):\n${pick(examples, 8, rnd).join('\n')}`;
+}
+
+/** The system prompt: who Jarvix is, and what the phone told us about the
+ *  user. [intent] (intentOf): what this message needs; both by default. */
+export function systemPrompt(ctx = {}, intent = { music: true, howTo: true }, rnd = Math.random) {
+  const music = intent.music;
+  const lists = Object.entries(ctx.playlists && typeof ctx.playlists === 'object' ? ctx.playlists : {});
+  const playlists = lists.slice(0, music ? 10 : 5)
+    .map(([name, songs]) => `- "${clip(name, 60)}": ${list(songs, music ? 12 : 6, 80).join('; ')}`);
   const about = [
     ctx.time && `Time there: ${clip(ctx.time, 60)}`,
     ctx.playing && `Playing now: ${clip(ctx.playing, 120)}`,
+    ctx.listened && `Listening time: ${clip(ctx.listened, 120)}`,
     ctx.languages && `Languages they like: ${list(ctx.languages, 6, 20).join(', ')}`,
     ctx.topArtists && `Top artists this month: ${list(ctx.topArtists, 10, 60).join(', ')}`,
-    ctx.recent && `Recently played: ${list(ctx.recent, 20, 100).join('; ')}`,
+    ctx.topSongs && `Top songs this month: ${list(ctx.topSongs, 5, 100).join('; ')}`,
+    ctx.recent && `Recently played (newest first): ${list(ctx.recent, music ? 15 : 10, 110).join('; ')}`,
     playlists.length && `Their own playlists:\n${playlists.join('\n')}`,
     ctx.memory && `What you remember about them: ${list(ctx.memory, 20, 120).join('; ')}`,
   ].filter(Boolean).join('\n');
@@ -195,26 +290,55 @@ Personality: warm, very funny, honest and a little cheeky, like a good friend. N
 Keep replies short: 1 to 3 sentences. Always write a real "reply", never an empty one or just an emoji. If they send the same message again, answer again in a fresh way.
 Language: decide it from the user's LATEST message only. Ignore song titles and artist names in it, their music taste and your own earlier replies. English → reply in English. Hinglish (Hindi words in English letters, like "kuch accha sunao") → reply in Hinglish. Hindi in Hindi script (देवनागरी) → reply in English. Not sure → English.
 You don't know the user's name. To use it, write exactly {name} and the app fills it in.
-You only play music and music videos: you can't change settings, delete or download anything.
+You play music and control the player and their library through "actions" (list below). You can't delete anything, sign out or change account settings.
+Questions about their own listening (minutes, top songs, what they played last night) are answered from "About the user" below; never invent numbers or songs that aren't there.
 You are not a therapist. If the user sounds very low or hopeless, or mentions self-harm or suicide: be kind and calm, don't lecture, offer gentle music, and set "helpline": true (the app then shows a free helpline).
 
 When they ask to play ONE specific song ("play Kesariya", "play Tum Hi Ho"), set "play" to that song ({"title", "artist"}, the artist if you know it), "mix": null, and reply in one short line. If they want its music video ("show me the video of Aadat"), also set "video": true in "play".
-When they ask how to do something in JARX (download, playlists, lyrics, videos, settings...), guide them with short numbered steps (up to 6), only from the JARX guide below; no mix then. If the guide doesn't cover it, say you're not sure and point them to Settings. Never invent buttons or features.
+When they ask how to do something in JARX, guide them with short numbered steps (up to 6), only from the JARX guide below; no mix then. If the guide doesn't cover it (or isn't below), say you're not sure and point them to Settings. Never invent buttons or features. If an action can do it for them, do it instead of explaining.
 When music would help (a mood, a vibe, an artist, "play something"), add a "mix" of 8 to 12 songs.
 Build it mainly from the user's own playlists below (their songs that fit), plus a few well-known songs that fit their taste and languages.
 Only real songs that exist on YouTube Music, with the correct main artist. Never invent songs. No mix when just chatting.
 
+${ACTIONS_GUIDE}
+
 Answer ONLY with JSON, no other text:
-{"reply": "...", "play": null or {"title": "...", "artist": "...", "video": false}, "mix": null or {"title": "short fun mix name", "moods": ["one or two of: ${MOODS.join(', ')}"], "fromPlaylists": ["names of their playlists you used"], "songs": [{"title": "...", "artist": "..."}]}, "helpline": false, "remember": []}
+{"reply": "...", "play": null or {"title": "...", "artist": "...", "video": false}, "mix": null or {"title": "short fun mix name", "moods": ["one or two of: ${MOODS.join(', ')}"], "fromPlaylists": ["names of their playlists you used"], "songs": [{"title": "...", "artist": "..."}]}, "actions": [], "helpline": false, "remember": []}
 "remember": 0 to 2 short new facts about their music taste or habits worth remembering (like "gym in the evenings"), not already remembered. Never names, numbers, addresses or health details.
 
-${PERSONA}
-
-JARX guide (how the app works):
-${APP_GUIDE}
-
+${persona(rnd)}
+${intent.howTo ? `\nJARX guide (how the app works):\n${APP_GUIDE}\n` : ''}
 About the user:
 ${about || 'Nothing yet.'}`;
+}
+
+/** Only the actions the app understands, with their values checked. */
+export function cleanActions(v) {
+  const out = [];
+  for (const a of Array.isArray(v) ? v : []) {
+    const spec = a && typeof a === 'object' && Object.hasOwn(ACTIONS, a.do) ? ACTIONS[a.do] : null;
+    if (!spec) continue;
+    const act = { do: a.do };
+    let ok = true;
+    for (const [k, type] of Object.entries(spec)) {
+      const val = a[k];
+      if (Array.isArray(type)) {
+        if (!type.includes(val)) ok = false; else act[k] = val;
+      } else if (type === 'number') {
+        const n = Number(val);
+        if (!Number.isFinite(n)) ok = false;
+        else act[k] = Math.round(k === 'percent' ? Math.min(100, Math.max(0, n)) : Math.min(24 * 60 * 60, Math.max(0, n)));
+      } else if (type === 'boolean') {
+        act[k] = val === true;
+      } else {
+        act[k] = clip(val, 100).trim();
+        if (!act[k] && k !== 'artist') ok = false;
+      }
+    }
+    if (ok) out.push(act);
+    if (out.length === 4) break;
+  }
+  return out;
 }
 
 /** The reply text, whatever key the model put it under. */
@@ -235,7 +359,8 @@ export function cleanAnswer(a) {
         video: a.play.video === true } : null;
   return {
     reply: clip(replyOf(a), 1200)
-      || (play ? 'Playing it now. ▶' : songs.length ? 'Here you go, {name}. 🎧' : ''),
+      || (play ? 'Playing it now. ▶' : songs.length ? 'Here you go, {name}. 🎧'
+        : cleanActions(a.actions).length ? 'Done. 👍' : ''),
     play,
     mix: songs.length ? {
       title: clip(m.title, 40).trim() || 'Your mix',
@@ -243,6 +368,7 @@ export function cleanAnswer(a) {
       fromPlaylists: list(m.fromPlaylists, 4, 60),
       songs,
     } : null,
+    actions: cleanActions(a.actions),
     helpline: a.helpline === true,
     remember: list(a.remember, 2, 120),
   };
@@ -261,8 +387,10 @@ export async function chat(req, env, user) {
   if (!(await spend(env, user, 'chats', Number(env.AI_DAILY_LIMIT) || 100))) {
     return json({ error: 'ai_limit' }, 429);
   }
-  const answer = await complete(env, [{ role: 'system', content: systemPrompt(body.context) }, ...messages], 900,
-    (a) => replyOf(a) !== '' || (a.play && typeof a.play === 'object' && a.play.title));
+  const intent = intentOf(messages.at(-1).content);
+  const answer = await complete(env, [{ role: 'system', content: systemPrompt(body.context, intent) }, ...messages], 900,
+    (a) => replyOf(a) !== '' || (a.play && typeof a.play === 'object' && a.play.title) || cleanActions(a.actions).length > 0,
+    { big: intent.music || intent.howTo, label: 'jarvix' });
   if (!answer) {
     await refund(env, user, 'chats');
     return json({ error: 'ai_down' }, 503);
