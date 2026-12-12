@@ -57,6 +57,29 @@ class PluginBootstrapProgress {
   const PluginBootstrapProgress(this.percent);
 }
 
+const ytMusicSuggestionId =
+    'search-suggestion-provider.bloomfactory.ytmusicsearchsuggestion';
+
+/// The search-suggestion plugin to use, or null to leave it unset.
+///
+/// From 62, YouTube Music is the default: everyone not on it is moved to it
+/// once ([defaulted] false). After that a listener's own pick stays; a
+/// missing or uninstalled pick falls back to YouTube Music, else the first
+/// one installed.
+String? pickSuggestionPlugin({
+  required String? current,
+  required List<String> installed,
+  required bool defaulted,
+}) {
+  final hasYt = installed.contains(ytMusicSuggestionId);
+  if (!defaulted && hasYt) return ytMusicSuggestionId;
+  if (current != null && current.isNotEmpty && installed.contains(current)) {
+    return current;
+  }
+  if (hasYt) return ytMusicSuggestionId;
+  return installed.isEmpty ? null : installed.first;
+}
+
 class PluginBootstrapService {
   static const String hostedRepositoriesUrl =
       'https://raw.githubusercontent.com/SofDev007/jarx-plugins/main/repositories.json';
@@ -317,15 +340,27 @@ class PluginBootstrapService {
 
       final currentSuggestion =
           await settingsDao.getSettingStr(SettingKeys.suggestionPluginId);
-      if (currentSuggestion == null || currentSuggestion.isEmpty) {
-        final suggestionPlugin = available.firstWhere(
-          (p) => p.pluginType == PluginType.searchSuggestionProvider,
-          orElse: () => throw StateError('none'),
-        );
+      final defaulted = await settingsDao
+              .getSettingBool(SettingKeys.suggestionYtMusicDefaulted) ??
+          false;
+      final suggestionId = pickSuggestionPlugin(
+        current: currentSuggestion,
+        installed: [
+          for (final p in available)
+            if (p.pluginType == PluginType.searchSuggestionProvider)
+              p.manifest.id
+        ],
+        defaulted: defaulted,
+      );
+      if (suggestionId != null && suggestionId != currentSuggestion) {
         await settingsDao.putSettingStr(
-            SettingKeys.suggestionPluginId, suggestionPlugin.manifest.id);
-        log('Auto-selected suggestion plugin: ${suggestionPlugin.manifest.id}',
+            SettingKeys.suggestionPluginId, suggestionId);
+        log('Auto-selected suggestion plugin: $suggestionId',
             name: 'PluginBootstrap');
+      }
+      if (!defaulted && suggestionId == ytMusicSuggestionId) {
+        await settingsDao.putSettingBool(
+            SettingKeys.suggestionYtMusicDefaulted, true);
       }
 
       final currentHome =
@@ -430,6 +465,25 @@ class PluginBootstrapService {
               _compareVersions(remote.version, existing.version) > 0) {
             remoteLatestById[remote.id] = remote;
           }
+        }
+      }
+
+      // YouTube Music suggestions are the default (62): install them for
+      // anyone who doesn't have them yet.
+      final ytSuggest = remoteLatestById[ytMusicSuggestionId];
+      if (ytSuggest != null && !installedById.containsKey(ytMusicSuggestionId)) {
+        try {
+          await _installRemotePluginWithRetry(
+            pluginService: pluginService,
+            plugin: ytSuggest,
+            retries: maxRetries,
+            countryCode: countryCode,
+          );
+          await PluginLoadStateService(settingsDao)
+              .addAutoLoadPluginIds(<String>[ytMusicSuggestionId]);
+        } catch (e) {
+          log('Could not install YouTube Music suggestions: $e',
+              name: 'PluginBootstrap');
         }
       }
 
