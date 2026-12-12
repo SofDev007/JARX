@@ -306,7 +306,12 @@ assert.equal((await say('show me the video of aadat')).body.play.video, true, 'v
     { do: 'volume', percent: 140 }, { do: 'deleteAll' }, { do: 'repeat', mode: 'forever' },
     { do: 'sleep', minutes: '30' }, { do: 'open', screen: 'equalizer' }, { do: 'queue', title: ' Tum Hi Ho ', artist: 'Arijit', next: true },
     { do: 'like' }] });
-  const act = await say('volume 40 and sleep in 30');
+  aiCalls = [];
+  await say('volume 40', {});
+  assert.doesNotMatch(aiCalls[0].messages[0].content, /"do":"volume"/, 'older apps are never offered actions');
+  aiCalls = [];
+  const act = await say('volume 40 and sleep in 30', { actions: true });
+  assert.match(aiCalls[0].messages[0].content, /"do":"volume"/, '62+ apps are');
   assert.deepEqual(act.body.actions, [{ do: 'volume', percent: 100 }, { do: 'sleep', minutes: 30 },
     { do: 'open', screen: 'equalizer' }, { do: 'queue', title: 'Tum Hi Ho', artist: 'Arijit', next: true }]);
   aiAnswer = () => JSON.stringify({ reply: '', actions: [{ do: 'pause' }] });
@@ -322,6 +327,7 @@ assert.equal((await say('show me the video of aadat')).body.play.video, true, 'v
   const big = { playlists: Object.fromEntries(Array.from({ length: 15 }, (_, p) =>
     ['List ' + p, Array.from({ length: 25 }, (_, i) => `Some Song Title ${i} - Arijit Singh, Pritam`)])),
     recent: Array.from({ length: 20 }, (_, i) => `Song ${i} - Artist`), memory: ['likes old songs'] };
+  big.actions = true;
   const hi = systemPrompt(big, intentOf('hi'));
   const mix = systemPrompt(big, intentOf('play something romantic'));
   assert.ok(hi.length / 4 < 3000, `chat prompt ~${Math.round(hi.length / 4)} tokens`);
