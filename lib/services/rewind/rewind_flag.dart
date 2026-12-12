@@ -4,12 +4,15 @@
 // shows it only from 1 Dec to 7 Jan. A developer build
 // (--dart-define=JARX_REWIND=true) always shows it, for testing.
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 const rewindDevBuild = bool.fromEnvironment('JARX_REWIND');
 
@@ -56,5 +59,28 @@ class RewindFlag {
         apply();
       }
     } catch (_) {}
+    unawaited(_markForLaunch(christmas.value));
+  }
+
+  /// The launch animation plays before the database opens, so it reads
+  /// Christmas from a tiny file instead.
+  static Future<File> _launchFile() async =>
+      File('${(await getApplicationSupportDirectory()).path}/christmas_on');
+
+  static Future<void> _markForLaunch(bool on) async {
+    try {
+      final f = await _launchFile();
+      if (on && !await f.exists()) await f.writeAsString('1');
+      if (!on && await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
+  /// Whether the launch animation should wear the Santa hat.
+  static Future<bool> christmasAtLaunch() async {
+    try {
+      return await (await _launchFile()).exists();
+    } catch (_) {
+      return false;
+    }
   }
 }

@@ -23,6 +23,8 @@ import 'package:Bloomee/services/recommendations/song_card.dart';
 import 'package:Bloomee/utils/load_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:Bloomee/screens/widgets/christmas/christmas_card.dart' show christmasMixAsk;
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:url_launcher/url_launcher.dart';
@@ -35,6 +37,13 @@ const _quickChips = [
   'Old is gold',
   'Roast my taste',
 ];
+
+/// Christmas chips: what they show → what they ask.
+const _christmasChips = {
+  '🎄 Christmas Mix': christmasMixAsk,
+  'Bollywood winter': 'Play Bollywood songs about winter, rain and cosy nights',
+  'Carols in Hindi': 'Play Christmas carols sung in Hindi',
+};
 
 /// Opens the chat, growing out of [from] (the blob's centre on screen).
 Future<void> openSaathiChat(BuildContext context, {Offset? from}) =>
@@ -345,7 +354,11 @@ class _SaathiChatPageState extends State<SaathiChatPage> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           children: [
-            for (final c in _quickChips)
+            // Christmas (admin switch): festive chips first.
+            for (final c in [
+              if (RewindFlag.christmas.value) ..._christmasChips.keys,
+              ..._quickChips
+            ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ActionChip(
@@ -357,7 +370,7 @@ class _SaathiChatPageState extends State<SaathiChatPage> {
                   shape: const StadiumBorder(),
                   onPressed: saathi.thinking.value || saathi.limitedToday
                       ? null
-                      : () => _send(c),
+                      : () => _send(_christmasChips[c] ?? c),
                 ),
               ),
           ],

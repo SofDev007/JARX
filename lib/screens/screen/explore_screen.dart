@@ -27,6 +27,7 @@ import '../widgets/horizontal_card_view.dart';
 import 'package:badges/badges.dart' as badges;
 import 'package:Bloomee/screens/widgets/update_tour.dart';
 import 'package:Bloomee/screens/screen/rewind/rewind_screen.dart' show RewindTile;
+import 'package:Bloomee/screens/widgets/christmas/christmas_card.dart';
 import 'package:Bloomee/services/rewind/rewind_data.dart' show prefetchRewindYears;
 import 'package:Bloomee/services/rewind/rewind_flag.dart';
 
@@ -177,6 +178,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   delegate: SliverChildListDelegate(
                     [
                       // JARX Rewind: first in every layout, in December.
+                      // Christmas card (admin switch), above Rewind.
+                      const ChristmasCard(),
                       const RewindTile(),
                       BlocBuilder<SettingsCubit, SettingsState>(
                         buildWhen: (a, b) => a.homeLayout != b.homeLayout,

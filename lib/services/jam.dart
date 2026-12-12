@@ -6,6 +6,7 @@
 // too, follows it: same Jam Queue, same song, same moment (within 2 s).
 // Joining, you wait until whoever started the Jam lets you in.
 
+import 'package:Bloomee/screens/widgets/christmas/gift.dart' show giftIdIn, openGift;
 import 'package:Bloomee/services/player/listening_time.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -245,6 +246,12 @@ class JamSession {
   }
 
   Future<void> _joinFrom(String? text) async {
+    // A song gift's link comes the same way (Christmas).
+    final gift = text == null ? null : giftIdIn(text);
+    if (gift != null) {
+      await openGift(gift);
+      return;
+    }
     final c = text == null ? null : jamCodeIn(text);
     if (c == null) return;
     HapticFeedback.mediumImpact();

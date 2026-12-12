@@ -16,10 +16,12 @@ class MainActivity : AudioServiceActivity() {
     private var appChannel: MethodChannel? = null
     private var linkTaken = false
 
-    /** A Jam link (https://…/j/CODE or jarx://jam/CODE), or null. */
+    /** A Jam link (https://…/j/CODE or jarx://jam/CODE) or a song gift's
+     *  (https://…/g/ID or jarx://gift/ID), or null. */
     private fun jamLinkOf(intent: Intent?): String? {
         val link = intent?.data?.toString() ?: return null
-        return if ("/j/" in link || link.startsWith("jarx://jam/")) link else null
+        return if ("/j/" in link || link.startsWith("jarx://jam/") ||
+            "/g/" in link || link.startsWith("jarx://gift/")) link else null
     }
 
     // A Jam link opened while JARX is already running.

@@ -15,6 +15,8 @@ import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/ai/saathi.dart';
 import 'package:Bloomee/services/recommendations/song_card.dart';
+import 'package:Bloomee/screens/widgets/christmas/santa_hat.dart';
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -88,11 +90,15 @@ class _SaathiBlobState extends State<SaathiBlob>
       builder: (context, a, _) => TweenAnimationBuilder<Color?>(
         tween: ColorTween(end: widget.colors.$2),
         duration: const Duration(milliseconds: 900),
-        builder: (context, b, _) => RepaintBoundary(
-          child: CustomPaint(
-            size: Size.square(widget.size),
-            painter: _BlobPainter(_time, a ?? widget.colors.$1,
-                b ?? widget.colors.$2, widget.state),
+        builder: (context, b, _) => ValueListenableBuilder<bool>(
+          // Christmas: Jarvix wears a Santa hat.
+          valueListenable: RewindFlag.christmas,
+          builder: (context, hat, _) => RepaintBoundary(
+            child: CustomPaint(
+              size: Size.square(widget.size),
+              painter: _BlobPainter(_time, a ?? widget.colors.$1,
+                  b ?? widget.colors.$2, widget.state, hat: hat),
+            ),
           ),
         ),
       ),
@@ -101,10 +107,12 @@ class _SaathiBlobState extends State<SaathiBlob>
 }
 
 class _BlobPainter extends CustomPainter {
-  _BlobPainter(this.time, this.a, this.b, this.state) : super(repaint: time);
+  _BlobPainter(this.time, this.a, this.b, this.state, {this.hat = false})
+      : super(repaint: time);
   final ValueNotifier<double> time;
   final Color a, b;
   final BlobState state;
+  final bool hat;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -214,12 +222,17 @@ class _BlobPainter extends CustomPainter {
           false,
           lip);
     }
+    if (hat) {
+      // Sways a little with the blob.
+      paintSantaHat(canvas, Offset(r * 0.18, -r * 0.8), r * 1.3,
+          tilt: -0.4 + 0.06 * math.sin(t * 1.3));
+    }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_BlobPainter old) =>
-      old.a != a || old.b != b || old.state != state;
+      old.a != a || old.b != b || old.state != state || old.hat != hat;
 }
 
 /// The floating blob over Home and Library (bottom corner, above the mini

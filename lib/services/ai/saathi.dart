@@ -32,6 +32,7 @@ import 'package:Bloomee/services/ai/how_to.dart';
 import 'package:Bloomee/services/ai/jarvix_actions.dart';
 import 'package:Bloomee/services/recommendations/recommendation_ranker.dart';
 import 'package:Bloomee/services/recommendations/song_card.dart';
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:Bloomee/src/rust/api/plugin/commands.dart'
     show ContentSearchFilter;
 import 'package:Bloomee/src/rust/api/plugin/models.dart';
@@ -378,7 +379,11 @@ class Saathi {
       DateTime.now().difference(state.chat.last.at) > const Duration(hours: 3);
 
   Future<void> greet({Track? playing, DateTime? now}) async {
-    state.chat.add(SaathiMsg(false, greeting(playing, now ?? DateTime.now()),
+    now ??= DateTime.now();
+    state.chat.add(SaathiMsg(
+        false,
+        (RewindFlag.christmas.value ? festiveGreeting(now) : null) ??
+            greeting(playing, now),
         local: true));
     state.chat.add(SaathiMsg(
         false,
@@ -386,6 +391,26 @@ class Saathi {
         'the video too, tap 🎬 on any song.',
         local: true));
     await save();
+  }
+
+  /// Christmas (admin switch): the greeting for [now], or null outside the
+  /// season.
+  static String? festiveGreeting(DateTime now) {
+    if (now.month == 1 && now.day == 1) {
+      return 'Happy New Year, {name}! 🎉 First song of ${now.year}? Make it count.';
+    }
+    if (now.month != 12) return null;
+    if (now.day == 31) {
+      return "Last night of ${now.year}, {name}! 🎆 Want a party mix to see it out?";
+    }
+    if (now.day >= 24 && now.day <= 26) {
+      return 'Ho ho ho, {name}! 🎅 Merry Christmas! Want your Christmas Mix?';
+    }
+    if (now.day < 24) {
+      final d = 25 - now.day;
+      return 'Hey {name}! 🎄 Christmas is $d ${d == 1 ? 'day' : 'days'} away. Festive songs?';
+    }
+    return null;
   }
 
   static String greeting(Track? playing, DateTime now) {

@@ -15,6 +15,7 @@ import 'package:Bloomee/blocs/library/cubit/library_items_cubit.dart';
 import 'package:Bloomee/blocs/media_player/bloomee_player_cubit.dart';
 import 'package:Bloomee/screens/widgets/animated_list_item.dart';
 import 'package:audio_service/audio_service.dart' as audio;
+import 'package:Bloomee/screens/widgets/christmas/santa_hat.dart';
 import 'package:flutter/services.dart';
 import 'package:Bloomee/core/constants/route_paths.dart';
 import 'package:Bloomee/core/constants/setting_keys.dart';
@@ -132,10 +133,12 @@ class _Logo extends StatelessWidget {
       child: GestureDetector(
         onTap: () => Navigator.push(
             context, MaterialPageRoute(builder: (_) => const About())),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.asset('assets/icons/jarx/icon_android.png',
-              width: 34, height: 34),
+        child: WithSantaHat(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.asset('assets/icons/jarx/icon_android.png',
+                width: 34, height: 34),
+          ),
         ),
       ),
     );

@@ -3,8 +3,9 @@
 // time alone, so a dropped frame never makes it jump or stutter; three depth
 // layers are three draw calls per frame. It stops while the full player
 // covers it, when the app is in the background and when the phone asks for
-// fewer animations.
+// fewer animations. Shaking the phone throws up a swirl of snow.
 
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show PointMode;
@@ -13,6 +14,7 @@ import 'package:Bloomee/blocs/player_overlay/player_overlay_cubit.dart';
 import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class SnowfallHost extends StatelessWidget {
@@ -47,7 +49,25 @@ class _SnowfallState extends State<Snowfall>
   late final Ticker _ticker = createTicker(_tick);
   final _time = ValueNotifier<double>(0);
   late final _flakes = makeFlakes(widget.flakes, Random(24));
+  late final _burst = makeBurst(120, Random(5));
+  final _burstAt = ValueNotifier<double>(-100);
   Duration _base = Duration.zero, _last = Duration.zero;
+  StreamSubscription<dynamic>? _shakes;
+
+  /// Shaking the phone: a big swirl of snow (Android's accelerometer is
+  /// read only while this listens: snow on screen, player closed).
+  void _listenShakes(bool on) {
+    if (on && _shakes == null) {
+      _shakes = const EventChannel('jarx/shake').receiveBroadcastStream().listen((_) {
+        if (_time.value - _burstAt.value < 2) return; // one swirl at a time
+        HapticFeedback.mediumImpact();
+        _burstAt.value = _time.value;
+      }, onError: (_) {});
+    } else if (!on && _shakes != null) {
+      _shakes!.cancel();
+      _shakes = null;
+    }
+  }
 
   void _tick(Duration elapsed) {
     _last = elapsed;
@@ -55,6 +75,7 @@ class _SnowfallState extends State<Snowfall>
   }
 
   void _sync() {
+    _listenShakes(widget.running);
     if (widget.running && !_ticker.isActive) {
       _ticker.start();
     } else if (!widget.running && _ticker.isActive) {
@@ -78,8 +99,10 @@ class _SnowfallState extends State<Snowfall>
 
   @override
   void dispose() {
+    _listenShakes(false);
     _ticker.dispose();
     _time.dispose();
+    _burstAt.dispose();
     super.dispose();
   }
 
@@ -93,7 +116,7 @@ class _SnowfallState extends State<Snowfall>
                 Opacity(opacity: fade, child: child),
             child: CustomPaint(
               size: Size.infinite,
-              painter: SnowPainter(_flakes, _time),
+              painter: SnowPainter(_flakes, _time, burst: _burst, burstAt: _burstAt),
             ),
           ),
         ),
@@ -140,8 +163,44 @@ Offset flakeAt(Flake f, double t, Size size) {
   return Offset(x, y);
 }
 
+/// A flake of the shake swirl: where it starts (0-1), how high it's thrown
+/// (share of the screen), how it swirls, its layer.
+typedef BurstFlake = ({double x, double y, double lift, double swirl, double phase, double fall, int layer});
+
+List<BurstFlake> makeBurst(int n, Random r) => [
+      for (var i = 0; i < n; i++)
+        (
+          x: r.nextDouble(),
+          y: 0.55 + r.nextDouble() * 0.45,
+          lift: 0.35 + r.nextDouble() * 0.45,
+          swirl: 18 + r.nextDouble() * 40,
+          phase: r.nextDouble() * pi * 2,
+          fall: 30 + r.nextDouble() * 40,
+          layer: i % 3,
+        )
+    ];
+
+/// How long a swirl lasts (s).
+const burstSeconds = 4.5;
+
+/// Where swirl flake [f] is [age] seconds after the shake, and how visible
+/// (0-1). Thrown up for 0.9 s, then drifting down like snow, fading out.
+({Offset at, double alpha}) burstAt(BurstFlake f, double age, Size size) {
+  final up = Curves.easeOutQuad.transform((age / 0.9).clamp(0.0, 1.0));
+  final y = size.height * (f.y - f.lift * up) + f.fall * max(0.0, age - 0.9);
+  final calm = 1 - age / burstSeconds;
+  final x = (f.x * size.width + f.swirl * sin(age * 2.2 + f.phase) * calm) % size.width;
+  final alpha = age < 3 ? 1.0 : (1 - (age - 3) / (burstSeconds - 3)).clamp(0.0, 1.0);
+  return (at: Offset(x, y), alpha: alpha);
+}
+
 class SnowPainter extends CustomPainter {
-  SnowPainter(this.flakes, this.time) : super(repaint: time) {
+  SnowPainter(this.flakes, this.time, {this.burst = const [], ValueNotifier<double>? burstAt})
+      : _burstAtN = burstAt ?? ValueNotifier(-100),
+        super(repaint: time) {
+    for (var l = 0; l < 3; l++) {
+      _burstPoints.add(Float32List(burst.where((f) => f.layer == l).length * 2));
+    }
     for (var l = 0; l < 3; l++) {
       final n = flakes.where((f) => f.layer == l).length;
       _points.add(Float32List(n * 2));
@@ -154,6 +213,9 @@ class SnowPainter extends CustomPainter {
 
   final List<Flake> flakes;
   final ValueNotifier<double> time;
+  final List<BurstFlake> burst;
+  final ValueNotifier<double> _burstAtN;
+  final _burstPoints = <Float32List>[];
   final _points = <Float32List>[];
   final _paints = <Paint>[];
 
@@ -170,6 +232,27 @@ class SnowPainter extends CustomPainter {
     }
     for (var l = 0; l < 3; l++) {
       canvas.drawRawPoints(PointMode.points, _points[l], _paints[l]);
+    }
+    final age = t - _burstAtN.value;
+    if (age >= 0 && age < burstSeconds && burst.isNotEmpty) {
+      final fill = [0, 0, 0];
+      var alpha = 1.0;
+      for (final f in burst) {
+        final b = burstAt(f, age, size);
+        alpha = b.alpha;
+        final i = fill[f.layer]++;
+        _burstPoints[f.layer][i * 2] = b.at.dx;
+        _burstPoints[f.layer][i * 2 + 1] = b.at.dy;
+      }
+      for (var l = 0; l < 3; l++) {
+        canvas.drawRawPoints(
+            PointMode.points,
+            _burstPoints[l],
+            Paint()
+              ..color = Colors.white.withValues(alpha: snowLayers[l].alpha * alpha)
+              ..strokeWidth = snowLayers[l].size * 1.2
+              ..strokeCap = StrokeCap.round);
+      }
     }
   }
 
