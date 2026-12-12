@@ -203,18 +203,17 @@ class MediaResolverService {
               ? null
               : streamHeadersToMap(selectedStream.headers),
         );
-        // HLS (YouTube since Dec 2026) is a playlist of short pieces, not
-        // one file the song cache could keep: played directly.
-        if (SongCache.disabled ||
-            uri.scheme == 'file' ||
-            selectedStream?.format == 'hls') {
-          return source;
-        }
+        if (SongCache.disabled || uri.scheme == 'file') return source;
+        // HLS (YouTube since Dec 2026) is a playlist of ~6 s pieces and the
+        // Android libmpv can't read HLS: the song cache's server joins them.
+        final hls = selectedStream?.format == 'hls';
         try {
           // Through the song cache, which keeps it if it plays to the end.
+          final cache = await SongCache.instance;
           return ResolvedMediaSource(
-            uri: await (await SongCache.instance)
-                .tee(track.id, uri, source.headers),
+            uri: hls
+                ? await cache.teeHls(track.id, uri)
+                : await cache.tee(track.id, uri, source.headers),
             isOffline: false,
             direct: source,
           );

@@ -6,13 +6,20 @@
 // only, secret random links), which passes the bytes on at the player's own
 // pace and saves a copy. mpv can't record by itself (the Android audio
 // libmpv has no muxers).
+//
+// YouTube songs are HLS (a playlist of ~6 s pieces) and the Android audio
+// libmpv has no HLS reader. YouTube sends each piece whole, without a size
+// and ignoring Range, so for those the server fetches all the pieces at once
+// (~0.7 s for a 3 MB song on 4G), joins them into one ADTS AAC file and serves
+// that, so mpv plays and seeks it like any file (FFmpeg's aac reader skips the
+// ID3 tag at the start of each piece).
 
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
-import 'dart:math' show Random;
+import 'dart:math' show Random, max, min;
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -63,6 +70,13 @@ class SongCache {
         scheme: 'http', host: '127.0.0.1', port: server.port, path: '/$token');
   }
 
+  /// Like [tee] for an HLS media playlist: the link serves its pieces joined.
+  Future<Uri> teeHls(String trackId, Uri playlist) async {
+    final link = await tee(trackId, playlist, null);
+    _links[link.path.substring(1)]!.hls = true;
+    return link;
+  }
+
   /// Whether the player ever reached [link] (false: it couldn't connect).
   bool wasAsked(Uri link) => _asked.contains(link.path.substring(1));
 
@@ -82,6 +96,7 @@ class SongCache {
       return;
     }
     _asked.add(token);
+    if (link.hls) return _serveHls(req, link, token);
     final client = HttpClient()..autoUncompress = false;
     IOSink? part;
     File? partFile;
@@ -138,21 +153,99 @@ class SongCache {
       } catch (_) {}
     } finally {
       client.close(force: true);
-      await part?.close();
-      if (partFile != null) {
-        try {
-          if (ok) {
-            final done = _file(link.trackId);
-            if (done.existsSync()) done.deleteSync();
-            partFile.renameSync(done.path);
-            _trim();
-          } else {
-            partFile.deleteSync();
-          }
-        } catch (e) {
-          log('Saving failed: $e', name: 'SongCache');
-        }
+      await _keep(link, part, partFile, ok);
+    }
+  }
+
+  /// Keeps the copy written to [partFile] when [ok], else drops it.
+  Future<void> _keep(_Link link, IOSink? part, File? partFile, bool ok) async {
+    await part?.close();
+    if (partFile == null) return;
+    try {
+      if (ok) {
+        final done = _file(link.trackId);
+        if (done.existsSync()) done.deleteSync();
+        partFile.renameSync(done.path);
+        _trim();
+      } else {
+        partFile.deleteSync();
       }
+    } catch (e) {
+      log('Saving failed: $e', name: 'SongCache');
+    }
+  }
+
+  Future<void> _serveHls(HttpRequest req, _Link link, String token) async {
+    final res = req.response;
+    try {
+      final file = await (link.joined ??= _joinHls(link, token)
+        ..catchError((Object _) {
+          link.joined = null; // the next request tries again
+          return File('');
+        }));
+      final total = await file.length();
+      final asked = req.headers.value('range');
+      final range = byteRange(asked, total);
+      res.headers.contentType = ContentType('audio', 'aac');
+      res.headers.set('accept-ranges', 'bytes');
+      if (range == null) {
+        res.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+        res.headers.set('content-range', 'bytes */$total');
+        await res.close();
+        return;
+      }
+      final (start, end) = range;
+      res.statusCode = asked == null ? HttpStatus.ok : HttpStatus.partialContent;
+      if (asked != null) res.headers.set('content-range', 'bytes $start-$end/$total');
+      res.contentLength = end - start + 1;
+      if (req.method == 'HEAD') {
+        await res.close();
+        return;
+      }
+      var got = 0;
+      await res.addStream(file.openRead(start, end + 1).map((c) {
+        got += c.length;
+        return c;
+      }));
+      await res.close();
+      // Kept, like any song, once it was played from the start to the end.
+      if (start == 0 && end == total - 1 && got == total) {
+        final done = _file(link.trackId);
+        if (done.existsSync()) done.deleteSync();
+        file.copySync(done.path);
+        _trim();
+      }
+    } catch (e) {
+      log('HLS song failed: $e', name: 'SongCache');
+      try {
+        await res.close();
+      } catch (_) {}
+    }
+  }
+
+  /// All of [link]'s pieces fetched at once and joined into one file. Only
+  /// the few newest joined files are kept (a song being played or preloaded).
+  Future<File> _joinHls(_Link link, String token) async {
+    final client = HttpClient();
+    try {
+      final bytes = await fetchHlsSong(client, link.upstream);
+      await _dir.create(recursive: true);
+      final f = File('${_file(link.trackId).path}.$token.hls');
+      await f.writeAsBytes(bytes, flush: true);
+      final joined = _dir
+          .listSync()
+          .whereType<File>()
+          .where((x) => x.path.endsWith('.hls'))
+          .toList()
+        ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+      for (final old in joined.skip(4)) {
+        try {
+          old.deleteSync();
+        } catch (_) {}
+      }
+      return f;
+    } finally {
+      client.close(force: true);
     }
   }
 
@@ -177,8 +270,61 @@ class SongCache {
 }
 
 class _Link {
-  const _Link(this.trackId, this.upstream, this.headers);
+  _Link(this.trackId, this.upstream, this.headers);
   final String trackId;
   final Uri upstream;
   final Map<String, String> headers;
+  bool hls = false;
+
+  /// The HLS song joined into one file, fetched once per link.
+  Future<File>? joined;
+}
+
+/// The (start, end) bytes a Range header asks for in [total] bytes; the
+/// whole when there's none; null when it's past the end.
+(int, int)? byteRange(String? header, int total) {
+  final m = RegExp(r'bytes=(\d*)-(\d*)').firstMatch(header?.replaceAll(' ', '') ?? '');
+  if (m == null) return total > 0 ? (0, total - 1) : null;
+  final a = int.tryParse(m[1]!), b = int.tryParse(m[2]!);
+  final start = a ?? (b == null ? 0 : max(0, total - b));
+  final end = a == null ? total - 1 : min(b ?? total - 1, total - 1);
+  return start <= end && start < total ? (start, end) : null;
+}
+
+/// The HLS media playlist at [playlist] as one file: every piece fetched,
+/// [parallel] at a time, two tries each, joined in order.
+Future<List<int>> fetchHlsSong(HttpClient client, Uri playlist,
+    {int parallel = 12}) async {
+  Future<List<int>> get(Uri u) async {
+    for (var attempt = 1;; attempt++) {
+      try {
+        final r = await (await client.getUrl(u)).close();
+        if (r.statusCode != HttpStatus.ok) {
+          await r.drain<void>();
+          throw HttpException('HTTP ${r.statusCode}', uri: u);
+        }
+        return (await r.toList()).expand((c) => c).toList();
+      } catch (_) {
+        if (attempt == 2) rethrow;
+      }
+    }
+  }
+
+  final text = utf8.decode(await get(playlist));
+  final urls = [
+    for (final l in LineSplitter.split(text))
+      if (l.trim().isNotEmpty && !l.startsWith('#')) playlist.resolve(l.trim())
+  ];
+  if (urls.isEmpty) throw HttpException('empty playlist', uri: playlist);
+  final pieces = List<List<int>>.filled(urls.length, const []);
+  var next = 0;
+  Future<void> worker() async {
+    while (next < urls.length) {
+      final i = next++;
+      pieces[i] = await get(urls[i]);
+    }
+  }
+
+  await Future.wait([for (var w = 0; w < min(parallel, urls.length); w++) worker()]);
+  return [for (final p in pieces) ...p];
 }

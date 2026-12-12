@@ -12,6 +12,7 @@ void main() {
   late Directory dir;
   final song = List<int>.generate(200000, (i) => i % 251);
   final seen = <String?>[];
+  final pieces = [song.sublist(0, 70000), song.sublist(70000, 150000), song.sublist(150000)];
 
   setUp(() async {
     seen.clear();
@@ -30,6 +31,20 @@ void main() {
           }
           await req.response.close();
         } catch (_) {}
+        return;
+      }
+      // A YouTube-style HLS song: 3 pieces of different sizes.
+      if (req.uri.path == '/hls.m3u8') {
+        req.response.write('#EXTM3U\n#EXT-X-TARGETDURATION:7\n'
+            '#EXTINF:6.0,\np/0\n#EXTINF:6.0,\n'
+            'http://127.0.0.1:${source.port}/p/1\n#EXTINF:3.0,\np/2\n#EXT-X-ENDLIST\n');
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path.startsWith('/p/')) {
+        // Like YouTube: the whole piece, chunked, Range ignored.
+        req.response.add(pieces[int.parse(req.uri.pathSegments.last)]);
+        await req.response.close();
         return;
       }
       if (req.uri.path == '/list.m3u8') {
@@ -142,6 +157,42 @@ void main() {
     expect(String.fromCharCodes(await read(link)), startsWith('#EXTM3U'));
     await settle();
     expect(cache.lookup('yt::p'), isNull);
+  });
+
+  group('HLS joined into one stream', () {
+    test('whole: the pieces in order, with the full length, then kept', () async {
+      final cache = SongCache.at(dir);
+      final link = await cache.teeHls('yt::h', up('hls.m3u8'));
+      expect(await read(link), song);
+      await settle();
+      expect(cache.lookup('yt::h')!.readAsBytesSync(), song);
+    });
+
+    test('a seek across pieces gets the right bytes and length', () async {
+      final cache = SongCache.at(dir);
+      final link = await cache.teeHls('yt::i', up('hls.m3u8'));
+      final c = HttpClient();
+      final q = await c.getUrl(link);
+      q.headers.set('range', 'bytes=60000-160000');
+      final r = await q.close();
+      expect(r.statusCode, HttpStatus.partialContent);
+      expect(r.headers.value('content-range'), 'bytes 60000-160000/200000');
+      expect(r.contentLength, 100001);
+      expect(await r.expand((x) => x).toList(), song.sublist(60000, 160001));
+      c.close(force: true);
+      expect(await read(link, range: 'bytes=150000-'), song.sublist(150000));
+      await settle();
+      expect(cache.lookup('yt::i'), isNull, reason: 'not read from the start');
+    });
+
+    test('ranges', () {
+      expect(byteRange(null, 100), (0, 99));
+      expect(byteRange('bytes=0-', 100), (0, 99));
+      expect(byteRange('bytes=10-19', 100), (10, 19));
+      expect(byteRange('bytes=90-500', 100), (90, 99));
+      expect(byteRange('bytes=-10', 100), (90, 99));
+      expect(byteRange('bytes=100-', 100), isNull);
+    });
   });
 
   test('a made-up link gets nothing', () async {
