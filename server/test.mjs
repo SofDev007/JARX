@@ -563,14 +563,16 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
     return tk;
   };
   const ft = await newPhone('h1'), p1 = await newPhone('h2');
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false }, 'off by default');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, snow: false }, 'off by default');
   assert.equal((await call('POST', '/admin/flag', { token: ft, body: { name: 'rewind', value: 'everyone' } })).status, 403);
   assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'nope' } })).status, 400);
   await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'me' } });
-  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true }, 'only me: the owner sees it');
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false }, '...and nobody else');
+  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true, snow: false }, 'only me: the owner sees it');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, snow: false }, '...and nobody else');
   await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'everyone' } });
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true });
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, snow: false });
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'snow', value: 'everyone' } });
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, snow: true }, 'snow switch');
   assert.equal((await call('GET', '/admin/flags', { token: owner })).body.flags.rewind, 'everyone');
 
   // Three phones, YouTube Music failing on all of them: one alarm.

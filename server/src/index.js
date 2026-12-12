@@ -596,7 +596,7 @@ async function load() {
     box.append(c);
   });
 }
-var FLAG_NAMES = { rewind: ['JARX Rewind', { off: 'Off', me: 'Only me', everyone: 'Everyone' }] };
+var FLAG_NAMES = { rewind: ['JARX Rewind', { off: 'Off', me: 'Only me', everyone: 'Everyone' }], snow: ['Christmas snow', { off: 'Off', me: 'Only me', everyone: 'Everyone' }] };
 async function loadFlags() {
   var box = $('flags'); box.textContent = '';
   var f = await api('GET', '/admin/flags').catch(function () { return null; });
