@@ -1,4 +1,6 @@
 import 'package:Bloomee/services/ai/jarvix_actions.dart';
+import 'package:Bloomee/services/ai/saathi.dart';
+import 'package:Bloomee/src/rust/api/plugin/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -52,5 +54,24 @@ void main() {
   test('done lines', () {
     expect(doneLine({'do': 'sleep', 'minutes': 30}), 'Music stops in 30 minutes. 😴');
     expect(doneLine({'do': 'volume', 'percent': 40}), 'Volume at 40%. 🔊');
+  });
+
+  test('a mix keeps its found songs; an old saved mix waits for a tap', () {
+    final mix = SaathiMix('Upbeat', ['happy'], [], [const MixSong('Kesariya', 'Arijit Singh')])
+      ..tracks = [
+        Track(
+            id: 'ytmusic:abc',
+            title: 'Kesariya',
+            artists: [ArtistSummary(id: 'a', name: 'Arijit Singh')],
+            thumbnail: Artwork(url: 'https://x/k.jpg', layout: ImageLayout.square),
+            isExplicit: false)
+      ];
+    final back = SaathiMix.fromJson(mix.toJson(), stored: true);
+    expect(back.tracks?.single.title, 'Kesariya');
+    expect(back.waiting, isFalse);
+    final old = SaathiMix.fromJson({'title': 'Old', 'songs': []}, stored: true);
+    expect(old.waiting, isTrue, reason: 'saved before 62: no auto search');
+    expect(SaathiMix.fromJson({'title': 'New', 'songs': []}).waiting, isFalse,
+        reason: 'a fresh mix from the AI searches by itself');
   });
 }

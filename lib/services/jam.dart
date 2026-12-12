@@ -6,7 +6,7 @@
 // too, follows it: same Jam Queue, same song, same moment (within 2 s).
 // Joining, you wait until whoever started the Jam lets you in.
 
-import 'package:Bloomee/services/rewind/rewind_data.dart' show noteJamUsed;
+import 'package:Bloomee/services/player/listening_time.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -56,6 +56,7 @@ String? jamCodeIn(String text) => RegExp(r'(?:/j/|jarx://jam/)([A-Za-z2-9]{6})\b
 class JamSession {
   JamSession._();
   static final instance = JamSession._();
+  String? _countedJam;
   static const _app = MethodChannel('jarx/app');
 
   /// The Jam this phone is in, or asked to join (its code), or null.
@@ -187,7 +188,6 @@ class JamSession {
     ws.listen(_onMessage,
         onDone: () => _gone(ws), onError: (_) => _gone(ws), cancelOnError: true);
     _drift = Timer.periodic(const Duration(seconds: 10), (_) => _keepInStep());
-    unawaited(noteJamUsed()); // for Rewind's Jam slide
     return null;
   }
 
@@ -282,6 +282,11 @@ class JamSession {
       case 'hello':
         _myId = m['id'] as String?;
         status.value = JamStatus.inJam;
+        // Counted once per Jam (a reconnect says hello again), for Rewind.
+        if (_countedJam != code.value) {
+          _countedJam = code.value;
+          unawaited(ListeningTime.addJamSession());
+        }
         if (m['admitted'] == true) _events.add(const JamAdmitted());
         final s = m['state'];
         if (s is Map<String, dynamic>) _follow(s);

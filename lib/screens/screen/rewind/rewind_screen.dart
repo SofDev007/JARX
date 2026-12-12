@@ -9,6 +9,11 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:Bloomee/core/models/media_playlist_model.dart';
+import 'package:Bloomee/routes/app_router.dart';
+import 'package:Bloomee/screens/screen/home_views/timer_view.dart';
+import 'package:Bloomee/screens/screen/jarvix_hop.dart';
+import 'package:Bloomee/screens/screen/saathi_chat.dart';
+import 'package:Bloomee/services/ai/jarvix_actions.dart';
 import 'package:Bloomee/screens/screen/rewind/rewind_art.dart';
 import 'package:Bloomee/screens/widgets/jam_widgets.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
@@ -934,6 +939,8 @@ class _StoriesState extends State<_Stories>
                       ),
                       rise(t, 3.2, Text(_ageLine(d), textAlign: TextAlign.center,
                           style: body(16, ink, weight: FontWeight.w700))),
+                      rise(t, 3.6, Text('Worked out from ${d.ageSongs} of your songs and the years they came out.',
+                          textAlign: TextAlign.center, style: body(12, ink.withValues(alpha: .6)))),
                     ]),
             ),
           ]), share: true));
@@ -979,7 +986,17 @@ class _StoriesState extends State<_Stories>
                 color: RewindColors.pink,
                 padding: const EdgeInsets.all(18),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text('You jammed.', style: display(40, ink)),
+                  if (d.jamSessions > 0) ...[
+                    fitText('${d.jamSessions}', display(120, ink)),
+                    Text(d.jamSessions == 1 ? 'Jam this year.' : 'Jams this year.', style: display(30, ink)),
+                    if (d.jamSongs > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text('${d.jamSongs} ${d.jamSongs == 1 ? 'song' : 'songs'} heard together.',
+                            style: body(17, ink, weight: FontWeight.w800)),
+                      ),
+                  ] else
+                    Text('You jammed.', style: display(40, ink)),
                   const SizedBox(height: 8),
                   Text('Same song, same second, more than one phone. Music is better together.',
                       textAlign: TextAlign.center, style: body(16, ink, weight: FontWeight.w700)),
@@ -1185,13 +1202,25 @@ class _StoriesState extends State<_Stories>
 
   Widget _features(double t, RewindData d) {
     const ink = RewindColors.ink;
-    final items = <(IconData, String, String, VoidCallback?)>[
-      if (!d.usedJam)
-        (Icons.groups_rounded, 'JARX Jam', 'Play the same song on friends\' phones, in sync.', () => openJam(context)),
-      (Icons.auto_awesome_rounded, 'Jarvix', 'Ask for a mood, a mix, or just say "pause".', null),
-      (Icons.videocam_rounded, 'Music videos', 'Tap 🎬 on any song to watch it.', null),
-      (Icons.bedtime_rounded, 'Sleep timer', 'Tell Jarvix "sleep in 30 min".', null),
-      (Icons.sports_esports_rounded, 'Jarvix Hop', 'The little game in the Arcade.', null),
+    // Every one opens its feature: Rewind closes, then the feature opens
+    // from the app's own navigator.
+    void go(Future<void> Function(BuildContext root) open) {
+      final root = AppRouter.globalRouterKey.currentContext;
+      Navigator.of(context).pop();
+      if (root != null && root.mounted) unawaited(open(root));
+    }
+
+    final items = <(IconData, String, String, VoidCallback)>[
+      (Icons.groups_rounded, 'JARX Jam', 'Play the same song on friends\' phones, in sync.', () => go(openJam)),
+      (Icons.auto_awesome_rounded, 'Jarvix', 'Ask for a mood, a mix, or just say "pause".', () => go(openSaathiChat)),
+      (Icons.videocam_rounded, 'Music videos', 'Watch the video of the song that\'s playing.', () => go((_) async {
+            final said = await runAction({'do': 'video'});
+            if (said != null) SnackbarService.showMessage(said);
+          })),
+      (Icons.bedtime_rounded, 'Sleep timer', 'Music stops on its own when you fall asleep.', () => go((root) async {
+            await Navigator.of(root).push(MaterialPageRoute(builder: (_) => const TimerView()));
+          })),
+      (Icons.sports_esports_rounded, 'Jarvix Hop', 'The little game in the Arcade.', () => go((root) async => openJarvixHop(root))),
     ];
     return Stack(fit: StackFit.expand, children: [
       Align(alignment: Alignment.bottomCenter, child: pattern(DotsPainter(t), height: 140)),
@@ -1214,7 +1243,7 @@ class _StoriesState extends State<_Stories>
                       Text(f.$3, style: body(13, ink.withValues(alpha: .7))),
                     ]),
                   ),
-                  if (f.$4 != null) const Icon(Icons.arrow_forward_rounded, color: ink),
+                  const Icon(Icons.arrow_forward_rounded, color: ink),
                 ]),
               ),
             )),

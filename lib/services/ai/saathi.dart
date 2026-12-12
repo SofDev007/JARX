@@ -26,6 +26,8 @@ import 'package:Bloomee/services/meta_resolver/cross_plugin_resolver.dart';
 import 'package:Bloomee/services/player/listening_time.dart';
 import 'package:Bloomee/services/player/related_songs_manager.dart';
 import 'package:Bloomee/services/player/video_streams.dart' show ytVideoPlugin;
+import 'package:Bloomee/services/plugin_cache_codec.dart'
+    show trackFromJson, trackToJson;
 import 'package:Bloomee/services/ai/how_to.dart';
 import 'package:Bloomee/services/ai/jarvix_actions.dart';
 import 'package:Bloomee/services/recommendations/recommendation_ranker.dart';
@@ -140,20 +142,27 @@ class SaathiMix {
   final List<String> moods, fromPlaylists;
   final List<MixSong> songs;
 
-  /// Found on YT Music so far (kept in memory; found again after a
-  /// restart), and whether more are still being looked for.
+  /// Found on YT Music so far, and whether more are still being looked for.
+  /// Saved with the chat once found, so reopening Jarvix doesn't search
+  /// again (it did before 62: 12 searches per old mix, every time).
   List<Track>? tracks;
   bool finding = false;
   Future<List<Track>>? _finding;
+
+  /// Saved before 62 without its songs: found only when tapped.
+  bool waiting = false;
 
   Map<String, dynamic> toJson() => {
         'title': title,
         'moods': moods,
         'from': fromPlaylists,
         'songs': [for (final s in songs) s.toJson()],
+        if (tracks != null && !finding)
+          'tracks': [for (final t in tracks!) trackToJson(t)..remove('lyrics')],
       };
 
-  static SaathiMix fromJson(Map j) => SaathiMix(
+  /// [stored]: read from the saved chat (not a new answer from the AI).
+  static SaathiMix fromJson(Map j, {bool stored = false}) => SaathiMix(
         '${j['title'] ?? 'Your mix'}',
         [for (final m in j['moods'] as List? ?? const []) '$m'],
         [for (final p in j['from'] ?? j['fromPlaylists'] ?? const []) '$p'],
@@ -164,7 +173,14 @@ class SaathiMix {
                   ? MixSong.fromJson(s)
                   : MixSong('${s['title'] ?? ''}', '${s['artist'] ?? ''}')
         ],
-      );
+      )
+        ..tracks = j['tracks'] is List
+            ? [
+                for (final t in j['tracks'] as List)
+                  if (t is Map) trackFromJson(t.cast<String, dynamic>())
+              ]
+            : null
+        ..waiting = stored && j['tracks'] is! List;
 }
 
 class SaathiMsg {
@@ -205,7 +221,9 @@ class SaathiMsg {
   static SaathiMsg fromJson(Map j) => SaathiMsg(
         j['me'] == true,
         '${j['text'] ?? ''}',
-        mix: j['mix'] is Map ? SaathiMix.fromJson(j['mix'] as Map) : null,
+        mix: j['mix'] is Map
+            ? SaathiMix.fromJson(j['mix'] as Map, stored: true)
+            : null,
         helpline: j['help'] == true,
         local: j['local'] == true,
         reported: j['rep'] == true,
@@ -660,12 +678,14 @@ class Saathi {
       }
       mix.finding = false;
       publish();
+      if (mix.tracks!.isNotEmpty) unawaited(save()); // keep them
       return mix.tracks!;
     }();
   }
 
   /// Nothing was found (offline, plugins still loading): look again.
   void retryFind(SaathiMix mix) {
+    mix.waiting = false;
     mix.tracks = null;
     mix._finding = null;
     unawaited(findSongs(mix));

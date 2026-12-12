@@ -27,6 +27,7 @@ import '../widgets/horizontal_card_view.dart';
 import 'package:badges/badges.dart' as badges;
 import 'package:Bloomee/screens/widgets/update_tour.dart';
 import 'package:Bloomee/screens/screen/rewind/rewind_screen.dart' show RewindTile;
+import 'package:Bloomee/services/rewind/rewind_data.dart' show prefetchRewindYears;
 import 'package:Bloomee/services/rewind/rewind_flag.dart';
 
 class ExploreScreen extends StatefulWidget {
@@ -45,7 +46,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _homeContentBloc = ContentBloc(pluginService: ServiceLocator.pluginService);
     _tryLoadHomeSections();
     _maybeAskLayout();
-    RewindFlag.check();
+    // Then, while the Rewind tile shows, the songs' release years quietly.
+    RewindFlag.check().then((_) {
+      if (RewindFlag.year.value case final y?) prefetchRewindYears(y);
+    });
   }
 
   bool _layoutAsked = false;

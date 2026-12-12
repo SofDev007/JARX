@@ -71,6 +71,9 @@ class RewindData {
     required this.listeningAge,
     required this.medianYear,
     required this.usedJam,
+    this.ageSongs = 0,
+    this.jamSessions = 0,
+    this.jamSongs = 0,
   });
   final int year, minutes, songCount, artistCount, longestStreak;
 
@@ -98,7 +101,14 @@ class RewindData {
   final int? newArtists;
   final ({RewindSong song, DateTime at})? firstSong;
   final int? listeningAge, medianYear;
+
+  /// How many songs with a known year the listening age comes from.
+  final int ageSongs;
   final bool usedJam;
+
+  /// Jams joined or started this year, and songs heard in them (counted
+  /// from 62; [usedJam] can be true with 0 here).
+  final int jamSessions, jamSongs;
 
   bool get enough => topSongs.length >= 5 && minutes >= 60;
 
@@ -130,6 +140,8 @@ RewindData buildRewind({
   Set<Mood> Function(Track)? moodOf,
   SongLanguage Function(Track)? languageOf,
   bool usedJam = false,
+  int jamSessions = 0,
+  int jamSongs = 0,
 }) {
   final mine = plays.where((p) => p.at.year == year).toList()
     ..sort((a, b) => a.at.compareTo(b.at));
@@ -281,17 +293,19 @@ RewindData buildRewind({
     fresh = artists.where((a) => !before.contains(artistKeyOf(a.name))).length;
   }
 
-  // Listening age: minutes-weighted median release year + 17, only when
-  // most of the time has a known year.
+  // Listening age: minutes-weighted median release year + 17. Years are
+  // looked up for the top 120 songs only, so it's measured against those:
+  // at least 12 dated songs covering half of their time.
   int? age, median;
+  final looked = songs.take(120).toList();
   final dated = [
-    for (final s in songs)
+    for (final s in looked)
       if (years[s.track.id] case final y? when y > 1900 && y <= year)
         (year: y, ms: s.ms)
   ]..sort((a, b) => a.year.compareTo(b.year));
   final datedMs = dated.fold(0, (a, d) => a + d.ms);
-  final allMs = songs.fold(0, (a, s) => a + s.ms);
-  if (dated.length >= 20 && allMs > 0 && datedMs >= allMs * 0.6) {
+  final lookedMs = looked.fold(0, (a, s) => a + s.ms);
+  if (dated.length >= 12 && lookedMs > 0 && datedMs * 2 >= lookedMs) {
     var acc = 0;
     for (final d in dated) {
       acc += d.ms;
@@ -329,40 +343,22 @@ RewindData buildRewind({
           ),
     listeningAge: age,
     medianYear: median,
-    usedJam: usedJam,
+    ageSongs: age == null ? 0 : dated.length,
+    usedJam: usedJam || jamSessions > 0,
+    jamSessions: jamSessions,
+    jamSongs: jamSongs,
   );
 }
 
-/// The years JARX Jam was used in (saved when a Jam starts or is joined).
+/// The years JARX Jam was used in (written by the first 62 developer build
+/// only; Jams are now counted in [ListeningStats.jamSessions]).
 const jamYearsKey = 'jamUsedYears';
-
-Future<void> noteJamUsed([DateTime? now]) async {
-  final y = (now ?? DateTime.now()).year;
-  final dao = SettingsDAO(DBProvider.db);
-  final had = (await dao.getSettingStr(jamYearsKey)) ?? '';
-  if (!had.split(',').contains('$y')) {
-    await dao.putSettingStr(jamYearsKey, had.isEmpty ? '$y' : '$had,$y');
-  }
-}
 
 const _yearsKey = 'rewindYears1';
 
 /// Reads everything and works out [year]'s Rewind.
 Future<RewindData> loadRewind(int year) async {
-  final isar = await DBProvider.db;
-  final rows = await isar.playbackHistoryDBs
-      .filter()
-      .playedAtLessThan(DateTime(year + 1))
-      .findAll();
-  await Future.wait(rows.map((r) => r.track.load()));
-  await MediaKinds.load();
-  final plays = <Play>[
-    for (final r in rows)
-      if (r.track.value case final t?)
-        if (trackDBToTrack(t) case final track
-            when MediaKinds.of(track) != MediaKind.video)
-          (at: r.playedAt, track: track)
-  ];
+  final plays = await _loadPlays(year);
   final stats = await ListeningTime.loadAllPhones();
   final dao = SettingsDAO(DBProvider.db);
   final usedJam = ((await dao.getSettingStr(jamYearsKey)) ?? '')
@@ -375,6 +371,8 @@ Future<RewindData> loadRewind(int year) async {
   final top = first.topSongs.map((s) => s.track).toList();
   final years =
       await _releaseYears(buildRewindSongs(plays, year).take(120).toList());
+  final jamSessions = stats.jamSessions['$year'] ?? 0;
+  final jamSongs = stats.jamSongs['$year'] ?? 0;
   try {
     await MoodTags.fetch(top);
   } catch (_) {}
@@ -391,7 +389,44 @@ Future<RewindData> loadRewind(int year) async {
     moodOf: (t) => reader.read(t).moods,
     languageOf: (t) => reader.read(t).language ?? SongLanguage.other,
     usedJam: usedJam,
+    jamSessions: jamSessions,
+    jamSongs: jamSongs,
   );
+}
+
+/// Every play before the end of [year], videos left out.
+Future<List<Play>> _loadPlays(int year) async {
+  final isar = await DBProvider.db;
+  final rows = await isar.playbackHistoryDBs
+      .filter()
+      .playedAtLessThan(DateTime(year + 1))
+      .findAll();
+  await Future.wait(rows.map((r) => r.track.load()));
+  await MediaKinds.load();
+  return [
+    for (final r in rows)
+      if (r.track.value case final t?)
+        if (trackDBToTrack(t) case final track
+            when MediaKinds.of(track) != MediaKind.video)
+          (at: r.playedAt, track: track)
+  ];
+}
+
+bool _prefetching = false;
+
+/// While the Rewind tile shows: looks up the release years of [year]'s top
+/// 120 songs in the background, one every 3 s (iTunes allows ~20 a minute),
+/// so the listening age is ready when Rewind opens. Cached; runs once.
+Future<void> prefetchRewindYears(int year) async {
+  if (_prefetching) return;
+  _prefetching = true;
+  try {
+    final plays = await _loadPlays(year);
+    await _releaseYears(buildRewindSongs(plays, year).take(120).toList(),
+        max: 120, gap: const Duration(seconds: 3));
+  } catch (e) {
+    log('Rewind years: $e', name: 'Rewind');
+  }
 }
 
 /// [year]'s songs, most played first (one per id).
@@ -409,7 +444,8 @@ List<Track> buildRewindSongs(List<Play> plays, int year) {
 
 /// Release year per song id: the album's year, else iTunes Search (free,
 /// no key; the iTunes suggestions plugin already uses it), cached.
-Future<Map<String, int>> _releaseYears(List<Track> tracks) async {
+Future<Map<String, int>> _releaseYears(List<Track> tracks,
+    {int max = 15, Duration gap = Duration.zero}) async {
   final dao = SettingsDAO(DBProvider.db);
   final cache = <String, int>{};
   try {
@@ -432,15 +468,26 @@ Future<Map<String, int>> _releaseYears(List<Track> tracks) async {
       ask.add(t);
     }
   }
-  // ponytail: 5 at a time, at most 60 per Rewind; iTunes allows ~20 a
-  // minute per address, so some may wait for the next open (cached).
-  for (var i = 0; i < ask.length && i < 60; i += 5) {
-    await Future.wait(ask.skip(i).take(5).map((t) async {
-      final y = await _itunesYear(t);
-      if (y == null) return; // network trouble: ask again next time
-      cache[t.id] = y;
-      if (y > 0) out[t.id] = y;
-    }));
+  // Opening Rewind: 5 at a time, at most [max]; in the background: one
+  // every [gap]. iTunes allows ~20 a minute per address; what fails is
+  // asked again next time (cached when found).
+  Future<void> one(Track t) async {
+    final y = await _itunesYear(t);
+    if (y == null) return; // network trouble or busy: ask again next time
+    cache[t.id] = y;
+    if (y > 0) out[t.id] = y;
+  }
+
+  if (gap > Duration.zero) {
+    for (final (i, t) in ask.take(max).indexed) {
+      await one(t);
+      if (i % 10 == 9) await dao.putSettingStr(_yearsKey, jsonEncode(cache));
+      await Future.delayed(gap);
+    }
+  } else {
+    for (var i = 0; i < ask.length && i < max; i += 5) {
+      await Future.wait(ask.skip(i).take(5).map(one));
+    }
   }
   await dao.putSettingStr(_yearsKey, jsonEncode(cache));
   return out;

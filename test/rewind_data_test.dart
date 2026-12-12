@@ -78,6 +78,34 @@ void main() {
     expect(few.listeningAge, isNull);
   });
 
+  test('listening age ignores the long tail nobody looked up', () {
+    final plays = [
+      for (var i = 0; i < 30; i++) ...at(_t('top$i', 'T$i'), DateTime(2026, 3, 1 + i % 28), 5),
+      for (var i = 0; i < 300; i++) ...at(_t('tail$i', 'L$i'), DateTime(2026, 5, 1 + i % 28), 1),
+    ];
+    final years = {for (var i = 0; i < 30; i++) 'top$i': 2008};
+    final r = buildRewind(year: 2026, plays: plays, statsMonths: {}, years: years);
+    expect(r.listeningAge, 2026 - 2008 + 17, reason: 'before 62 the tail hid it');
+    expect(r.ageSongs, 30);
+  });
+
+  test('Jam counts come from the synced listening stats', () {
+    final a = ListeningStats(DateTime(2026), 0, {})
+      ..jamSessions['2026'] = 2
+      ..jamSongs['2026'] = 17;
+    final b = ListeningStats.fromJson(a.toJson())..add(a);
+    expect(b.jamSessions['2026'], 4);
+    expect(b.jamSongs['2026'], 34);
+    final r = buildRewind(
+        year: 2026,
+        plays: [for (var i = 0; i < 6; i++) ...at(_t('j$i', 'J'), DateTime(2026, 7, 1 + i), 3)],
+        statsMonths: {},
+        jamSessions: 4,
+        jamSongs: 34);
+    expect(r.usedJam, isTrue);
+    expect(r.jamSessions, 4);
+  });
+
   test('no history before the year: no "new artists" slide', () {
     final r = buildRewind(
         year: 2026,

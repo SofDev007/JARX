@@ -13,6 +13,7 @@ import 'package:Bloomee/core/models/exported.dart';
 import 'package:Bloomee/core/models/track_signal.dart' show artistKeyOf;
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
+import 'package:Bloomee/services/jam.dart' show JamSession;
 import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/services/player/player_engine.dart';
 
@@ -55,6 +56,10 @@ class ListeningStats {
   /// [totalMs], [artists] or [songs].
   final Map<String, SongStat> videos;
 
+  /// JARX Jam per year ("2026" -> count): Jams joined or started, and songs
+  /// heard in a Jam. Synced with the rest, so Rewind counts every phone.
+  final Map<String, int> jamSessions = {}, jamSongs = {};
+
   Map<String, dynamic> toJson() => {
         'since': since.toIso8601String(),
         'totalMs': totalMs,
@@ -83,6 +88,8 @@ class ListeningStats {
         },
         if (months.isNotEmpty)
           'months': {for (final e in months.entries) e.key: e.value.toJson()},
+        if (jamSessions.isNotEmpty || jamSongs.isNotEmpty)
+          'jam': {'s': jamSessions, 'songs': jamSongs},
       };
 
   static int _int(Object? v) => (v as num? ?? 0).toInt();
@@ -98,6 +105,13 @@ class ListeningStats {
       // Saved before months were kept (builds 34-41, from 13 Nov 2026):
       // everything so far goes to the month counting started in.
       stats.months[monthKey(stats.since)] = _fromJson(j);
+    }
+    if (j['jam'] case final Map jam) {
+      for (final (key, to) in [('s', stats.jamSessions), ('songs', stats.jamSongs)]) {
+        for (final e in (jam[key] as Map? ?? const {}).entries) {
+          to['${e.key}'] = _int(e.value);
+        }
+      }
     }
     return stats;
   }
@@ -140,6 +154,11 @@ class ListeningStats {
     }
     _addAll(songs, o.songs);
     _addAll(videos, o.videos);
+    for (final (to, from) in [(jamSessions, o.jamSessions), (jamSongs, o.jamSongs)]) {
+      for (final e in from.entries) {
+        to[e.key] = (to[e.key] ?? 0) + e.value;
+      }
+    }
   }
 
   static void _addAll(Map<String, SongStat> to, Map<String, SongStat> from) {
@@ -347,10 +366,29 @@ class ListeningTime {
           track.artists.isEmpty ? '' : track.artists.first.name.trim();
       stats.countNow(DateTime.now(), track.id, track.title, artist, ms, plays,
           video: MediaKinds.of(track) == MediaKind.video);
+      if (plays > 0 && JamSession.instance.inJam) {
+        final y = '${DateTime.now().year}';
+        stats.jamSongs[y] = (stats.jamSongs[y] ?? 0) + plays;
+      }
       await SettingsDAO(DBProvider.db)
           .putSettingStr(_key, jsonEncode(stats.toJson()));
     } catch (e) {
       log('Saving listening time failed: $e', name: 'ListeningTime');
+    }
+  }
+
+  /// A Jam was joined or started (for Rewind).
+  /// ponytail: load-change-save like [_flush]; a flush at the same moment
+  /// can lose one of the two counts.
+  static Future<void> addJamSession([DateTime? now]) async {
+    try {
+      final stats = await load();
+      final y = '${(now ?? DateTime.now()).year}';
+      stats.jamSessions[y] = (stats.jamSessions[y] ?? 0) + 1;
+      await SettingsDAO(DBProvider.db)
+          .putSettingStr(_key, jsonEncode(stats.toJson()));
+    } catch (e) {
+      log('Saving a Jam failed: $e', name: 'ListeningTime');
     }
   }
 

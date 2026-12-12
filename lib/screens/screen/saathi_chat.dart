@@ -654,7 +654,7 @@ class _MixCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Songs show up as they're found (the page rebuilds on Saathi changes).
-    if (mix.tracks == null) {
+    if (mix.tracks == null && !mix.waiting) {
       Future.microtask(() => Saathi.instance.findSongs(mix));
     }
     final tracks = mix.tracks;
@@ -708,7 +708,17 @@ class _MixCard extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 8),
-          if (tracks == null || (mix.finding && tracks.isEmpty)) ...[
+          if (mix.waiting)
+            // An old mix (saved without its songs): no search until asked.
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => Saathi.instance.retryFind(mix),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Tap to load songs'),
+              ),
+            )
+          else if (tracks == null || (mix.finding && tracks.isEmpty)) ...[
             const Text('Finding the songs on YT Music…',
                 style: TextStyle(color: Colors.white54, fontSize: 13)),
             const SizedBox(height: 6),

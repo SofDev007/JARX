@@ -1,3 +1,4 @@
+// The owner's app switches (admin page: off / only me / everyone).
 // Whether the Home tile "Rewind <year>" shows. The owner switches Rewind on
 // the admin page (off / only me / everyone: GET /flags); the app also
 // shows it only from 1 Dec to 7 Jan. A developer build
@@ -23,32 +24,35 @@ int? rewindYearFor(DateTime now) {
 class RewindFlag {
   RewindFlag._();
 
-  static const _key = 'rewindOn';
-
   /// The year to show the tile for, or null (no tile).
   static final year = ValueNotifier<int?>(null);
 
+  /// Christmas snow on Home (admin switch "Christmas snow").
+  static final snow = ValueNotifier<bool>(false);
+
+  /// Reads the owner's switches (GET /flags); the last answer is kept for
+  /// offline starts.
   static Future<void> check([DateTime? now]) async {
     now ??= DateTime.now();
-    if (rewindDevBuild) {
-      year.value = rewindYearFor(now) ?? now.year;
-      return;
-    }
-    final y = rewindYearFor(now);
-    if (y == null) {
-      year.value = null;
-      return;
-    }
     final dao = SettingsDAO(DBProvider.db);
-    var on = (await dao.getSettingStr(_key)) == '1'; // last answer, offline
-    year.value = on ? y : null;
+    var flags = <String, dynamic>{};
+    try {
+      flags = jsonDecode((await dao.getSettingStr('appFlags')) ?? '{}') as Map<String, dynamic>;
+    } catch (_) {}
+    void apply() {
+      final y = rewindDevBuild ? (rewindYearFor(now!) ?? now.year) : rewindYearFor(now!);
+      year.value = (rewindDevBuild || flags['rewind'] == true) ? y : null;
+      snow.value = flags['snow'] == true;
+    }
+
+    apply();
     try {
       final res = await Account.instance.api('GET', '/flags');
       if (res != null && res.statusCode == 200) {
-        on = (jsonDecode(res.body) as Map)['rewind'] == true;
-        await dao.putSettingStr(_key, on ? '1' : '0');
+        flags = (jsonDecode(res.body) as Map).cast<String, dynamic>();
+        await dao.putSettingStr('appFlags', jsonEncode(flags));
+        apply();
       }
     } catch (_) {}
-    year.value = on ? y : null;
   }
 }
