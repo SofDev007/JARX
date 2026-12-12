@@ -218,6 +218,9 @@ class SongCache {
     } catch (e) {
       log('HLS song failed: $e', name: 'SongCache');
       try {
+        res.statusCode = HttpStatus.badGateway; // throws once bytes were sent
+      } catch (_) {}
+      try {
         await res.close();
       } catch (_) {}
     }
@@ -298,7 +301,7 @@ Future<List<int>> fetchHlsSong(HttpClient client, Uri playlist,
   Future<List<int>> get(Uri u) async {
     for (var attempt = 1;; attempt++) {
       try {
-        final r = await (await client.getUrl(u)).close();
+        var r = await _getChecked(client, u, playlist);
         if (r.statusCode != HttpStatus.ok) {
           await r.drain<void>();
           throw HttpException('HTTP ${r.statusCode}', uri: u);
@@ -332,19 +335,34 @@ Future<List<int>> fetchHlsSong(HttpClient client, Uri playlist,
 }
 
 /// A playlist may not send JARX's server to this phone or the home network:
-/// pieces are http(s), on the playlist's own host or a public one.
+/// its pieces must be http(s) on the playlist's own site (for YouTube,
+/// *.googlevideo.com), never a bare IP unless the playlist's is the same.
 bool hlsPieceAllowed(Uri piece, Uri playlist) {
   if (piece.scheme != 'https' && piece.scheme != 'http') return false;
-  final h = piece.host.toLowerCase();
-  if (h == playlist.host.toLowerCase()) return true;
-  if (h.isEmpty || h == 'localhost' || h.endsWith('.localhost')) return false;
-  final ip = InternetAddress.tryParse(h);
-  if (ip == null) return true; // ponytail: a name pointing at a local IP still passes
-  if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) return false;
-  final b = ip.rawAddress;
-  if (ip.type == InternetAddressType.IPv4) {
-    return !(b[0] == 0 || b[0] == 10 || (b[0] == 100 && b[1] >= 64 && b[1] < 128) ||
-        (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168));
+  // ponytail: last two labels; "co.uk"-style sites would need a suffix list
+  String site(String host) {
+    var h = host.toLowerCase();
+    if (h.endsWith('.')) h = h.substring(0, h.length - 1);
+    if (InternetAddress.tryParse(h) != null) return h;
+    final p = h.split('.');
+    return p.length < 2 ? h : p.sublist(p.length - 2).join('.');
   }
-  return (b[0] & 0xfe) != 0xfc; // IPv6 private (fc00::/7)
+
+  return piece.host.isNotEmpty && site(piece.host) == site(playlist.host);
+}
+
+/// GET [u] following at most 3 redirects, each checked like a piece.
+Future<HttpClientResponse> _getChecked(HttpClient client, Uri u, Uri playlist) async {
+  for (var hop = 0;; hop++) {
+    final req = await client.getUrl(u)..followRedirects = false;
+    final r = await req.close();
+    if (!r.isRedirect) return r;
+    await r.drain<void>();
+    final to = r.headers.value('location');
+    final next = to == null ? null : u.resolve(to);
+    if (hop == 3 || next == null || !hlsPieceAllowed(next, playlist)) {
+      throw HttpException('redirect not allowed', uri: next ?? u);
+    }
+    u = next;
+  }
 }

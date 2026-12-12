@@ -41,6 +41,17 @@ void main() {
         await req.response.close();
         return;
       }
+      if (req.uri.path == '/bad.m3u8') {
+        req.response.write('#EXTM3U\np/0\nhop\n#EXT-X-ENDLIST\n');
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/hop') {
+        req.response.statusCode = HttpStatus.found;
+        req.response.headers.set('location', 'http://192.168.1.1/admin');
+        await req.response.close();
+        return;
+      }
       if (req.uri.path.startsWith('/p/')) {
         // Like YouTube: the whole piece, chunked, Range ignored.
         req.response.add(pieces[int.parse(req.uri.pathSegments.last)]);
@@ -189,15 +200,24 @@ void main() {
       final list = Uri.parse('https://manifest.googlevideo.com/x/index.m3u8');
       bool ok(String u) => hlsPieceAllowed(Uri.parse(u), list);
       expect(ok('https://rr3---sn-abc.googlevideo.com/seg.ts'), isTrue);
-      expect(ok('https://8.8.8.8/seg.ts'), isTrue);
+      expect(ok('https://rr1---sn-xyz.googlevideo.com./seg.ts'), isTrue);
+      expect(ok('https://8.8.8.8/seg.ts'), isFalse);
+      expect(ok('https://evil.example/seg.ts'), isFalse);
       expect(ok('http://127.0.0.1:8080/x'), isFalse);
+      expect(ok('http://2130706433/x'), isFalse);
       expect(ok('http://localhost/x'), isFalse);
       expect(ok('http://192.168.1.1/admin'), isFalse);
-      expect(ok('http://10.0.0.5/x'), isFalse);
-      expect(ok('http://169.254.169.254/x'), isFalse);
-      expect(ok('http://[::1]/x'), isFalse);
-      expect(ok('http://[fd00::1]/x'), isFalse);
+      expect(ok('http://[::ffff:127.0.0.1]/x'), isFalse);
       expect(ok('file:///etc/passwd'), isFalse);
+    });
+
+    test('a piece that redirects off the site fails the song', () async {
+      final cache = SongCache.at(dir);
+      final link = await cache.teeHls('yt::r', up('bad.m3u8'));
+      final c = HttpClient();
+      final r = await (await c.getUrl(link)).close();
+      expect(r.statusCode, isNot(HttpStatus.ok));
+      c.close(force: true);
     });
 
     test('ranges', () {
