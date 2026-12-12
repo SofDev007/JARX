@@ -222,6 +222,13 @@ assert.equal(raw.headers.get('x-frame-options'), 'DENY');
 assert.match(raw.headers.get('content-security-policy'), /frame-ancestors 'none'/);
 assert.equal(raw.headers.get('x-content-type-options'), 'nosniff');
 assert.equal((await call('GET', '/nope', { token: o.body.token })).status, 404);
+// The laptop sign-in page: Google's button, and it only ever hands the token
+// to a loopback address.
+const desk = await call('GET', '/signin/desktop');
+assert.equal(desk.status, 200);
+assert.match(desk.body, /data-client_id="cid"/);
+assert.match(desk.body, /'http:\/\/127\.0\.0\.1:' \+ port/);
+assert.doesNotMatch(desk.body, /localhost|location\.href = q\.get/);
 
 // ---- JARX AI ----
 // A fake Workers AI (no Groq/OpenRouter keys: it is the only provider).

@@ -283,7 +283,8 @@ async function route(req, env) {
     return new Response(Uint8Array.from(atob(FAVICON_PNG_B64), (c) => c.charCodeAt(0)), {
       headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=604800' } });
   }
-  const page = { 'GET /': HOME_PAGE, 'GET /privacy': PRIVACY_PAGE, 'GET /admin': path === 'GET /admin' && adminPage(env) }[path];
+  const page = { 'GET /': HOME_PAGE, 'GET /privacy': PRIVACY_PAGE, 'GET /admin': path === 'GET /admin' && adminPage(env),
+    'GET /signin/desktop': path === 'GET /signin/desktop' && desktopSignInPage(env) }[path];
   if (page) return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', ...PAGE_HEADERS } });
   if (path === 'POST /auth/google') return signIn(req, env);
   // Jam links: public (the page, and Android's check that JARX owns them).
@@ -651,6 +652,34 @@ $('reload').onclick = function () { load().then(function () { toast('Up to date'
 load();
 </script>
 </body></html>`;
+}
+
+// Sign-in for the laptop app (Google has no in-app sign-in on Windows). JARX
+// opens this page in the browser with ?port=<local port>&state=<random>; the
+// page gets Google's ID token and hands it to JARX on 127.0.0.1:<port>,
+// which then signs in through POST /auth/google like a phone. Only a
+// loopback address is ever used, and JARX checks state, so no other site or
+// app can push a sign-in into it.
+// ponytail: the token rides in the 127.0.0.1 URL (local history only; it
+// expires in an hour and only signs into JARX); POST it instead if that matters.
+function desktopSignInPage(env) {
+  return `<!doctype html><html><head>${STYLE}<title>Sign in to JARX</title>
+<script src="https://accounts.google.com/gsi/client" async></script></head><body>
+<h1>Sign in to JARX on this laptop</h1>
+<p id="msg">Choose your Google account. JARX opens by itself when you're done.</p>
+<div id="g_id_onload" data-client_id="${env.GOOGLE_CLIENT_ID}" data-callback="signedIn"></div>
+<div class="g_id_signin" data-type="standard" data-theme="filled_black" data-size="large" data-text="continue_with" data-shape="pill"></div>
+<script>
+var q = new URLSearchParams(location.search), port = q.get('port') || '', state = q.get('state') || '';
+var ok = /^[0-9]{4,5}$/.test(port) && +port >= 1024 && +port <= 65535 && /^[A-Za-z0-9]{16,64}$/.test(state);
+if (!ok) document.getElementById('msg').textContent = 'Open this page from JARX on your laptop (Settings › Account › Sign in).';
+function signedIn(resp) {
+  if (!ok) return;
+  document.getElementById('msg').textContent = "You're signed in. Go back to JARX; you can close this tab.";
+  location.href = 'http://127.0.0.1:' + port + '/done?state=' + encodeURIComponent(state) +
+    '&id_token=' + encodeURIComponent(resp.credential);
+}
+</script></body></html>`;
 }
 
 // No framing by other sites, scripts only from here and Google's sign-in.
