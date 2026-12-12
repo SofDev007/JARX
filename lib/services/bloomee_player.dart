@@ -17,6 +17,7 @@ import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/services/remote_control.dart';
 import 'package:Bloomee/services/jam.dart';
 import 'package:Bloomee/services/app_updater.dart';
+import 'package:Bloomee/services/player/play_health.dart';
 import 'package:Bloomee/services/player/song_cache.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
 import 'package:Bloomee/core/models/track_signal.dart';
@@ -406,6 +407,9 @@ class BloomeeMusicPlayer extends BaseAudioHandler
       if (track == null || isResolving.value) return;
       // A stream that breaks on its source: switch to another source at
       // once (spinner, not the error icon), once per track per session.
+      if (!isLocalMediaId(track.id) && !_isNetworkError(error)) {
+        PlayHealth.failed(track.id, 'stream broke: $error');
+      }
       if (!isLocalMediaId(track.id) &&
           !_isNetworkError(error) &&
           _swapTried.add(track.id)) {
@@ -736,12 +740,17 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
       isResolving.add(false);
       _errorHandler.clearError();
+      // Played from its own source, streamed (not a download or the cache).
+      if (resolvedTrack.id == track.id && !isOffline.value) {
+        PlayHealth.played(track.id);
+      }
       _preResolveNextTrack();
       _checkRelatedSongs();
       complete();
     } on TimeoutException catch (e) {
       isResolving.add(false);
       if (!alive()) return;
+      if (!isLocalMediaId(track.id)) PlayHealth.failed(track.id, e);
       _errorHandler.handleError(
           PlayerErrorType.networkDropped, 'Network timeout', track, e);
       complete();
@@ -778,6 +787,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     try {
       return (track, await _resolver.resolve(track));
     } catch (e) {
+      if (!_isNetworkError(e)) PlayHealth.failed(track.id, e);
       final replacement = await _tryAutoReplace(track, e);
       if (replacement == null) rethrow;
       return (replacement, await _resolver.resolve(replacement));

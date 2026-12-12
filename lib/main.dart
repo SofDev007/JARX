@@ -1,3 +1,4 @@
+import 'package:Bloomee/services/player/play_health.dart';
 import 'package:Bloomee/services/account/sync.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/remote_control.dart';
@@ -206,6 +207,8 @@ Future<void> _initApp() async {
   await Account.instance.start();
   // YouTube categories: songs vs videos for Home and suggestions.
   unawaited(MediaKinds.load());
+  // Hourly played/failed totals per source, for the owner's alarms.
+  PlayHealth.start();
   onAccount();
   // Jam: follow the player, and join from a Jam link JARX was opened with.
   JamSession.instance
