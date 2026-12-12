@@ -151,7 +151,8 @@ Also in 62 (all approved 12 Dec):
 
 Final 62 round (13 Dec):
 
-- **Christmas snow** behind the admin switch "Christmas snow": a mild
+- **Christmas snow** behind the admin switch "Christmas" (was "Christmas
+  snow"; the app still reads the old answer): a mild
   snowfall over the main tabs (46 flakes, 3 depth layers, positions from the
   time alone so it never stutters, 3 draw calls a frame), fades in, stops
   under the full player, in the background and with reduced animations.
@@ -166,10 +167,21 @@ Final 62 round (13 Dec):
   counted per year (joined/started + songs heard together) in the synced
   listening stats (only from 62: earlier Jams left no record); every "try
   these" feature opens that feature, Jam always listed.
+- **Christmas extras** (same "Christmas" switch, owner picked from the
+  mockups): Santa hat on Jarvix, on the Home logo and dropping onto the J in
+  the launch animation; Christmas card on Home above Rewind (countdown,
+  Merry Christmas 24-26 Dec, New Year 31 Dec/1 Jan, "Christmas Mix" asks
+  Jarvix; long press previews the New Year countdown); Jarvix festive
+  greeting + chips; shake the phone for a swirl of snow (accelerometer read
+  only while snow shows); 11:59 pm 31 Dec: 60-second countdown with
+  fireworks, Happy New Year, button to Rewind; **gift a song** (song menu,
+  note, share link `<server>/g/<id>`, receiver unwraps a box and plays it;
+  server keeps gifts 60 days, 20 a day per user, deleted with the account).
 - Developer builds still force Rewind on (`--dart-define=JARX_REWIND=true`);
   the final APK doesn't: Rewind shows by the admin switch.
 
-Server deployed 12 Dec (tables + code) and 13 Dec (snow switch).
+Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
+"Christmas" switch rename and gifts (new `gifts` table) are NOT deployed yet.
 
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
