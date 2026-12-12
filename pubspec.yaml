@@ -74,7 +74,9 @@ dependencies:
   audio_service: ^0.18.18
   audio_session: ^0.2.3
   media_kit: ^1.2.6 
-  media_kit_libs_audio: ^1.0.7 
+  # The video build of libmpv: the audio-only one has no HLS reader, and
+  # YouTube songs are HLS since Dec 2026 (they stopped after 6 s, 62).
+  media_kit_libs_video: ^1.0.7
   audio_service_mpris: ^0.2.0
   audio_service_win: ^0.0.2
   rust_lib_Bloomee:
