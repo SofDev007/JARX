@@ -69,7 +69,17 @@ class _RewindTileState extends State<RewindTile>
         valueListenable: RewindFlag.year,
         builder: (context, year, _) {
           if (year == null) return const SizedBox.shrink();
-          return Padding(
+          // Only once the year has enough listening for a story.
+          return FutureBuilder<bool>(
+            future: rewindEnough(year),
+            builder: (context, ok) => ok.data != true
+                ? const SizedBox.shrink()
+                : _tile(context, year),
+          );
+        },
+      );
+
+  Widget _tile(BuildContext context, int year) => Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
             child: GestureDetector(
               onTap: () => openRewind(context, year),
@@ -112,8 +122,6 @@ class _RewindTileState extends State<RewindTile>
               ),
             ),
           );
-        },
-      );
 }
 
 class RewindScreen extends StatefulWidget {

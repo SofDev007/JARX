@@ -65,6 +65,19 @@ void main() {
     expect(r.usedJam, isTrue);
   });
 
+  test('a Rewind needs 5 hours and 20 different songs', () {
+    bool enough(int songs, int minutes) => buildRewind(
+          year: 2026,
+          plays: [for (var i = 0; i < songs; i++) ...at(_t('s$i', 'X'), DateTime(2026, 12, 1), 1)],
+          statsMonths: {'2026-12': ListeningStats(DateTime(2026, 12), minutes * 60000, {})},
+        ).enough;
+    expect(enough(20, 300), isTrue);
+    expect(enough(19, 300), isFalse, reason: 'too few songs');
+    expect(enough(40, 299), isFalse, reason: 'too little time');
+    expect(buildRewind(year: 2026, plays: plays, statsMonths: {'2026-11': nov}).enough, isFalse,
+        reason: '5 songs and 130 minutes: just started');
+  });
+
   test('listening age: weighted median year + 17, only with enough data', () {
     final many = [
       for (var i = 0; i < 24; i++) ...at(_t('s$i', 'X$i'), DateTime(2026, 6, 1 + i), 2)

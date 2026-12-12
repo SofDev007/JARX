@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:Bloomee/routes/app_router.dart';
 import 'package:Bloomee/screens/screen/rewind/rewind_screen.dart';
+import 'package:Bloomee/services/rewind/rewind_data.dart' show rewindEnough;
 import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -105,9 +106,19 @@ class _NewYearScreenState extends State<_NewYearScreen> with SingleTickerProvide
   final _now = ValueNotifier(DateTime.now());
   int _lastSecond = -1;
 
+  /// "Watch your Rewind" only when that Rewind would show on Home.
+  bool _rewind = false;
+
   @override
   void initState() {
     super.initState();
+    final y = RewindFlag.year.value;
+    final ended = (widget.preview ? DateTime.now().year + 1 : widget.midnight.year) - 1;
+    if (y == ended) {
+      rewindEnough(y!).then((ok) {
+        if (mounted) setState(() => _rewind = ok);
+      });
+    }
     _ticker.start();
     _now.addListener(_tick);
   }
@@ -169,7 +180,7 @@ class _NewYearScreenState extends State<_NewYearScreen> with SingleTickerProvide
                   ),
                 ],
                 const Spacer(flex: 2),
-                Padding(
+                if (_rewind) Padding(
                   padding: const EdgeInsets.fromLTRB(32, 0, 32, 40),
                   child: SizedBox(
                     width: double.infinity,

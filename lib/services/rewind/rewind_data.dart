@@ -110,7 +110,9 @@ class RewindData {
   /// from 62; [usedJam] can be true with 0 here).
   final int jamSessions, jamSongs;
 
-  bool get enough => topSongs.length >= 5 && minutes >= 60;
+  /// Enough listening for a Rewind at all; below it the tile stays hidden
+  /// (someone who just started has no story yet).
+  bool get enough => songCount >= rewindMinSongs && minutes >= rewindMinMinutes;
 
   /// "night owl" etc.: the part of the day with the most plays.
   String get timeOfDay {
@@ -356,6 +358,28 @@ const jamYearsKey = 'jamUsedYears';
 
 const _yearsKey = 'rewindYears1';
 
+/// The least listening in a year before its Rewind shows: 5 hours and 20
+/// different songs.
+const rewindMinMinutes = 300, rewindMinSongs = 20;
+
+final _enough = <int, Future<bool>>{};
+
+/// Whether [year] has [RewindData.enough] listening (worked out once per
+/// app run, without any lookups).
+Future<bool> rewindEnough(int year) => _enough[year] ??= () async {
+      try {
+        final stats = await ListeningTime.loadAllPhones();
+        return buildRewind(
+                year: year,
+                plays: await _loadPlays(year),
+                statsMonths: stats.months)
+            .enough;
+      } catch (e) {
+        log('Rewind check: $e', name: 'Rewind');
+        return false;
+      }
+    }();
+
 /// Reads everything and works out [year]'s Rewind.
 Future<RewindData> loadRewind(int year) async {
   final plays = await _loadPlays(year);
@@ -421,6 +445,7 @@ Future<void> prefetchRewindYears(int year) async {
   if (_prefetching) return;
   _prefetching = true;
   try {
+    if (!await rewindEnough(year)) return;
     final plays = await _loadPlays(year);
     await _releaseYears(buildRewindSongs(plays, year).take(120).toList(),
         max: 120, gap: const Duration(seconds: 3));
