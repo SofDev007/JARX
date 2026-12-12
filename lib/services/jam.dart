@@ -6,6 +6,7 @@
 // too, follows it: same Jam Queue, same song, same moment (within 2 s).
 // Joining, you wait until whoever started the Jam lets you in.
 
+import 'package:Bloomee/services/rewind/rewind_data.dart' show noteJamUsed;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -186,6 +187,7 @@ class JamSession {
     ws.listen(_onMessage,
         onDone: () => _gone(ws), onError: (_) => _gone(ws), cancelOnError: true);
     _drift = Timer.periodic(const Duration(seconds: 10), (_) => _keepInStep());
+    unawaited(noteJamUsed()); // for Rewind's Jam slide
     return null;
   }
 

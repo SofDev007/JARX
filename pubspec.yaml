@@ -143,6 +143,7 @@ flutter:
     - assets/images/home_layouts/
     - assets/images/about/
     - assets/faq/
+    - assets/rewind/
     
   fonts:
     - family: Unageo

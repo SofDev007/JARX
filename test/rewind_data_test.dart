@@ -1,0 +1,96 @@
+import 'package:Bloomee/services/player/listening_time.dart';
+import 'package:Bloomee/services/recommendations/song_card.dart';
+import 'package:Bloomee/services/rewind/rewind_data.dart';
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
+import 'package:Bloomee/src/rust/api/plugin/models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Track _t(String id, String artist, {int ms = 200000}) => Track(
+      id: id,
+      title: 'Song $id',
+      artists: [ArtistSummary(id: artist, name: artist)],
+      thumbnail: Artwork(url: 'https://x/$id.jpg', layout: ImageLayout.square),
+      isExplicit: false,
+      durationMs: BigInt.from(ms),
+    );
+
+void main() {
+  final a = _t('a', 'Arijit'), b = _t('b', 'Arijit'), c = _t('c', 'Diljit');
+  final d = _t('d', 'Pritam'), e = _t('e', 'AP Dhillon');
+  List<Play> at(Track t, DateTime when, int n) =>
+      [for (var i = 0; i < n; i++) (at: when.add(Duration(minutes: i * 4)), track: t)];
+
+  final plays = [
+    ...at(a, DateTime(2026, 3, 10, 23), 6), // 6 in one night
+    ...at(a, DateTime(2026, 11, 20, 22), 4),
+    ...at(b, DateTime(2026, 3, 11, 9), 3),
+    ...at(c, DateTime(2026, 11, 21, 23), 5),
+    ...at(d, DateTime(2026, 11, 22, 23), 2),
+    ...at(e, DateTime(2026, 11, 23, 1), 1),
+    ...at(e, DateTime(2025, 5, 1, 1), 1), // last year
+  ];
+  // November is counted (build 34+): 100 real minutes.
+  final nov = ListeningStats(DateTime(2026, 11), 100 * 60000, {});
+
+  test('the year from history and listening time', () {
+    final r = buildRewind(
+      year: 2026,
+      plays: plays,
+      statsMonths: {'2026-11': nov},
+      languageOf: (t) => t.artists.first.name == 'Arijit'
+          ? SongLanguage.hindi
+          : SongLanguage.punjabi,
+      usedJam: true,
+    );
+    // March estimated (9 plays x 200 s = 30 min) + November counted (100).
+    expect(r.minutes, 130);
+    expect(r.minutesExact, isFalse);
+    expect(r.topSongs.map((s) => s.track.id), ['a', 'c', 'b', 'd', 'e']);
+    expect(r.topSongs.first.plays, 10);
+    expect(r.topArtists.first.name, 'Arijit');
+    expect(r.songCount, 5);
+    expect(r.artistCount, 4);
+    expect(r.monthTop.map((m) => (m.month, m.artist.name)),
+        [(3, 'Arijit'), (11, 'Diljit')]);
+    expect(r.onRepeat?.plays, 6);
+    expect(r.onRepeat?.song.track.id, 'a');
+    expect(r.biggestDay?.day, DateTime(2026, 3, 10));
+    expect(r.longestStreak, 4); // 20-23 Nov
+    expect(r.timeOfDay, 'night');
+    expect(r.newArtists, 3, reason: 'only AP Dhillon was heard before 2026');
+    expect(r.firstSong?.song.track.id, 'a');
+    expect(r.languages.first.language, SongLanguage.hindi);
+    expect(r.languages.fold(0, (s, l) => s + l.percent), 100);
+    expect(r.listeningAge, isNull, reason: 'no release years');
+    expect(r.usedJam, isTrue);
+  });
+
+  test('listening age: weighted median year + 17, only with enough data', () {
+    final many = [
+      for (var i = 0; i < 24; i++) ...at(_t('s$i', 'X$i'), DateTime(2026, 6, 1 + i), 2)
+    ];
+    final years = {for (var i = 0; i < 24; i++) 's$i': i < 14 ? 1995 : 2020};
+    final r = buildRewind(year: 2026, plays: many, statsMonths: {}, years: years);
+    expect(r.medianYear, 1995);
+    expect(r.listeningAge, 2026 - 1995 + 17);
+    final few = buildRewind(
+        year: 2026, plays: many, statsMonths: {}, years: {'s0': 1980});
+    expect(few.listeningAge, isNull);
+  });
+
+  test('no history before the year: no "new artists" slide', () {
+    final r = buildRewind(
+        year: 2026,
+        plays: plays.where((p) => p.at.year == 2026).toList(),
+        statsMonths: {});
+    expect(r.newArtists, isNull);
+    expect(r.minutesExact, isFalse);
+  });
+
+  test('the Rewind window', () {
+    expect(rewindYearFor(DateTime(2026, 12, 1)), 2026);
+    expect(rewindYearFor(DateTime(2027, 1, 7)), 2026);
+    expect(rewindYearFor(DateTime(2027, 1, 8)), isNull);
+    expect(rewindYearFor(DateTime(2026, 11, 30)), isNull);
+  });
+}

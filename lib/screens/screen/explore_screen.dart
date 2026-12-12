@@ -26,6 +26,8 @@ import 'package:icons_plus/icons_plus.dart';
 import '../widgets/horizontal_card_view.dart';
 import 'package:badges/badges.dart' as badges;
 import 'package:Bloomee/screens/widgets/update_tour.dart';
+import 'package:Bloomee/screens/screen/rewind/rewind_screen.dart' show RewindTile;
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
@@ -43,6 +45,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _homeContentBloc = ContentBloc(pluginService: ServiceLocator.pluginService);
     _tryLoadHomeSections();
     _maybeAskLayout();
+    RewindFlag.check();
   }
 
   bool _layoutAsked = false;
@@ -169,6 +172,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 SliverList(
                   delegate: SliverChildListDelegate(
                     [
+                      // JARX Rewind: first in every layout, in December.
+                      const RewindTile(),
                       BlocBuilder<SettingsCubit, SettingsState>(
                         buildWhen: (a, b) => a.homeLayout != b.homeLayout,
                         builder: (context, settings) =>
