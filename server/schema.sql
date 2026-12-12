@@ -90,3 +90,14 @@ CREATE TABLE IF NOT EXISTS play_health (
   PRIMARY KEY (hour, user_id, source, version)
 );
 CREATE INDEX IF NOT EXISTS play_health_hour ON play_health (hour);
+
+-- Song gifts (Christmas, 2.3.4+62): <server>/g/<id> links; kept 60 days.
+CREATE TABLE IF NOT EXISTS gifts (
+  id TEXT PRIMARY KEY,
+  from_user TEXT NOT NULL,
+  from_name TEXT,
+  track TEXT NOT NULL,
+  note TEXT,
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gifts_from ON gifts (from_user, created);

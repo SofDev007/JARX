@@ -9,6 +9,7 @@ import * as ai from './ai.js';
 import * as remote from './remote.js';
 import * as jam from './jam.js';
 import * as health from './health.js';
+import * as gifts from './gifts.js';
 
 // The account's Durable Object (remote control between its phones), and one
 // per Jam (listen together).
@@ -292,6 +293,8 @@ async function route(req, env) {
   if (path === 'GET /.well-known/assetlinks.json') return json(jam.ASSET_LINKS);
   const jamLink = /^GET \/j\/([A-Za-z0-9]{1,12})$/.exec(path);
   if (jamLink) return jam.linkPage(jamLink[1].toUpperCase());
+  const giftLink = /^GET \/g\/([A-Za-z0-9]{1,16})$/.exec(path);
+  if (giftLink) return gifts.linkPage(giftLink[1]);
 
   const user = await sessionUser(req, env);
   if (!user) return json({ error: 'signed_out' }, 401);
@@ -303,6 +306,8 @@ async function route(req, env) {
 
   const jamJoin = /^GET \/jam\/([A-Za-z0-9]{1,12})$/.exec(path);
   if (jamJoin) return jam.join(req, env, user, jamJoin[1].toUpperCase());
+  const giftOpen = /^GET \/gift\/([A-Za-z0-9]{1,16})$/.exec(path);
+  if (giftOpen) return gifts.open(env, giftOpen[1]);
 
   switch (path) {
     case 'GET /me':
@@ -318,6 +323,7 @@ async function route(req, env) {
     case 'DELETE /me':
       await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports', 'play_health'].map((t) =>
         env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id))
+        .concat(env.DB.prepare('DELETE FROM gifts WHERE from_user = ?').bind(user.id))
         .concat(user.status === 'banned'
           // A ban outlives the account: keep a bare record so signing in
           // again is refused (name and photo are dropped).
@@ -340,6 +346,8 @@ async function route(req, env) {
       return remote.connect(req, env, user);
     case 'POST /report':
       return reportProblem(req, env, user);
+    case 'POST /gift':
+      return gifts.create(req, env, user);
     case 'GET /flags':
       return health.flagsFor(env, isAdmin);
     case 'POST /health':
@@ -390,6 +398,7 @@ export default {
   // The hourly cron ([triggers] in wrangler.toml): playback alarms.
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(health.hourly(env).catch((e) => console.error('hourly', e)));
+    ctx.waitUntil(gifts.cleanup(env).catch((e) => console.error('gifts', e)));
   },
 };
 
@@ -832,6 +841,11 @@ the server does not store chats. It only counts messages per day (for the daily 
 and keeps replies you report, so the owner can check them. To tag songs with moods,
 JARX also sends song titles, artists and albums (nothing about you); those tags are
 shared by everyone.</p>
+
+<h2>Song gifts</h2>
+<p>When you gift a song (Christmas), the server keeps the song's details, your note and your
+first name, so whoever opens the link can see who it's from. Anyone signed in to JARX with
+the link can open it. Gifts are deleted after 60 days, or when you delete your account.</p>
 
 <h2>Playback health</h2>
 <p>From version 2.3.4, JARX sends the server, once an hour, how many songs played and how

@@ -615,5 +615,29 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   globalThis.fetch = realFetch;
   delete env.TELEGRAM_BOT_TOKEN; delete env.TELEGRAM_CHAT_ID;
   assert.match((await call('GET', '/privacy')).body, /Playback health/);
+
+  // Song gifts: wrap, open with the link, limits, cleanup, page.
+  const song = { id: 'ytmusic:abc', title: 'Kesariya', artists: [{ id: 'a', name: 'Arijit Singh' }] };
+  assert.equal((await call('POST', '/gift', { body: { track: song } })).status, 401, 'signed out');
+  assert.equal((await call('POST', '/gift', { token: ft, body: { track: { title: 'x' } } })).status, 400);
+  const g = await call('POST', '/gift', { token: ft, body: { track: song, note: 'Merry Christmas! '.repeat(20) } });
+  assert.equal(g.status, 200);
+  assert.match(g.body.link, /^https:\/\/jarx\.test\/g\/[A-Za-z0-9]{10}$/);
+  const got = await call('GET', '/gift/' + g.body.id, { token: p1 });
+  assert.equal(got.body.track.title, 'Kesariya');
+  assert.equal(got.body.from, 'h1', 'first name of the sender');
+  assert.ok(got.body.note.length <= 140, 'note clipped');
+  assert.equal((await call('GET', '/gift/' + g.body.id)).status, 401, 'opening needs JARX');
+  assert.equal((await call('GET', '/gift/nope')).status, 401);
+  assert.equal((await call('GET', '/gift/AAAAAAAAAA', { token: p1 })).status, 404);
+  const page = await call('GET', '/g/' + g.body.id);
+  assert.match(page.body, /Unwrap in JARX/);
+  assert.match(page.body, new RegExp('intent://gift/' + g.body.id));
+  for (let i = 0; i < 19; i++) await call('POST', '/gift', { token: ft, body: { track: song } });
+  assert.equal((await call('POST', '/gift', { token: ft, body: { track: song } })).status, 429, '20 a day');
+  await env.DB.prepare('UPDATE gifts SET created = ?').bind(Date.now() - 61 * 86400000).run();
+  await (await import('./src/gifts.js')).cleanup(env);
+  assert.equal((await call('GET', '/gift/' + g.body.id, { token: p1 })).status, 404, 'gone after 60 days');
+  assert.match((await call('GET', '/privacy')).body, /Song gifts/);
 }
 console.log('all server checks passed');
