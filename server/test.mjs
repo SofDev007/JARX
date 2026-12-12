@@ -554,4 +554,64 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   assert.equal(host.readyState, 3);
   assert.equal(store.size, 0, 'an ended Jam is forgotten');
 }
+// 62: app switches (Rewind) and playback health.
+{
+  const owner = o.body.token;
+  const newPhone = async (id) => {
+    const tk = (await signIn({ sub: id, email: id + '@x.com', name: id }, 'Phone')).body.token;
+    await call('POST', '/admin/approve', { token: owner, body: { id } });
+    return tk;
+  };
+  const ft = await newPhone('h1'), p1 = await newPhone('h2');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false }, 'off by default');
+  assert.equal((await call('POST', '/admin/flag', { token: ft, body: { name: 'rewind', value: 'everyone' } })).status, 403);
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'nope' } })).status, 400);
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'me' } });
+  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true }, 'only me: the owner sees it');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false }, '...and nobody else');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'everyone' } });
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true });
+  assert.equal((await call('GET', '/admin/flags', { token: owner })).body.flags.rewind, 'everyone');
+
+  // Three phones, YouTube Music failing on all of them: one alarm.
+  const hour = Math.floor(Date.now() / 3600_000) * 3600_000;
+  const phones = [ft, p1, owner];
+  for (const tk of phones) {
+    const r = await call('POST', '/health', { token: tk, body: { hours: [{ hour, sources: [
+      { source: 'ytmusic', version: '7', played: 2, failed: 3, kinds: { http403: 3, junk: 'x' } },
+      { source: 'jiosaavn', version: '4', played: 9, failed: 0 },
+      { source: '', played: 5 }] }] } });
+    assert.equal(r.status, 200);
+  }
+  // Sent again: added up, not duplicated.
+  await call('POST', '/health', { token: ft, body: { hours: [{ hour, sources: [{ source: 'jiosaavn', version: '4', played: 1 }] }] } });
+  assert.equal(db.prepare("SELECT played FROM play_health WHERE user_id = 'h1' AND source = 'jiosaavn'").get().played, 10);
+  assert.equal((await call('POST', '/health', { token: ft, body: { nope: 1 } })).status, 400);
+  const hl = await call('GET', '/admin/health', { token: owner });
+  const yt = hl.body.day.find((r) => r.source === 'ytmusic');
+  assert.deepEqual([yt.played, yt.failed, yt.phones, yt.failingPhones], [6, 9, 3, 3]);
+  assert.deepEqual(hl.body.why.ytmusic, { http403: 9 }, 'error kinds, junk dropped');
+  assert.equal((await call('GET', '/admin/health', { token: ft })).status, 403);
+
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { sent.push([String(url), JSON.parse(init.body)]); return Response.json({ ok: true }); };
+  env.TELEGRAM_BOT_TOKEN = 'T'; env.TELEGRAM_CHAT_ID = '42';
+  const health = await import('./src/health.js');
+  const bad = await health.hourly(env);
+  assert.deepEqual(bad.map((r) => r.source), ['ytmusic'], 'only the failing source');
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][0], /api\.telegram\.org\/botT\/sendMessage/);
+  assert.equal(sent[0][1].chat_id, '42');
+  assert.match(sent[0][1].text, /ytmusic .*60%.*3 phones/s);
+  await health.hourly(env);
+  assert.equal(sent.length, 1, 'no repeat alarm within 6 hours');
+  assert.equal((await call('POST', '/admin/test-alert', { token: owner })).status, 200);
+  assert.equal(sent.length, 2);
+  // Two phones only: no alarm.
+  assert.deepEqual(health.alarming([{ source: 's', played: 0, failed: 20, failingPhones: 2 }]), []);
+  globalThis.fetch = realFetch;
+  delete env.TELEGRAM_BOT_TOKEN; delete env.TELEGRAM_CHAT_ID;
+  assert.match((await call('GET', '/privacy')).body, /Playback health/);
+}
 console.log('all server checks passed');

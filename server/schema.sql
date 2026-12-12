@@ -69,3 +69,24 @@ CREATE TABLE IF NOT EXISTS problem_reports (
   app TEXT,
   device TEXT
 );
+
+-- App switches the owner flips on /admin (e.g. rewind = off|me|everyone),
+-- and when each playback alarm was last sent (alert:<source> = ms).
+CREATE TABLE IF NOT EXISTS app_flags (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Hourly playback totals from phones (src/health.js): no song names.
+CREATE TABLE IF NOT EXISTS play_health (
+  hour INTEGER NOT NULL,
+  user_id TEXT NOT NULL,
+  source TEXT NOT NULL,
+  version TEXT NOT NULL,
+  app TEXT,
+  played INTEGER NOT NULL DEFAULT 0,
+  failed INTEGER NOT NULL DEFAULT 0,
+  kinds TEXT,
+  PRIMARY KEY (hour, user_id, source, version)
+);
+CREATE INDEX IF NOT EXISTS play_health_hour ON play_health (hour);

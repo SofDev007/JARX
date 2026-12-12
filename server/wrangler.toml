@@ -22,6 +22,10 @@ GROQ_FAST_MODEL = "openai/gpt-oss-20b"
 OPENROUTER_MODEL = "openrouter/free"
 CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 
+# Every hour: playback alarms by Telegram (src/health.js).
+[triggers]
+crons = ["5 * * * *"]
+
 # Cloudflare's own AI: the last fallback, free, needs no key.
 [ai]
 binding = "AI"

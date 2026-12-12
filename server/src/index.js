@@ -8,6 +8,7 @@ import { FAVICON_PNG_B64 } from './favicon.js';
 import * as ai from './ai.js';
 import * as remote from './remote.js';
 import * as jam from './jam.js';
+import * as health from './health.js';
 
 // The account's Durable Object (remote control between its phones), and one
 // per Jam (listen together).
@@ -315,7 +316,7 @@ async function route(req, env) {
       await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.token_hash).run();
       return json({ ok: true });
     case 'DELETE /me':
-      await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports'].map((t) =>
+      await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports', 'play_health'].map((t) =>
         env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id))
         .concat(user.status === 'banned'
           // A ban outlives the account: keep a bare record so signing in
@@ -339,6 +340,18 @@ async function route(req, env) {
       return remote.connect(req, env, user);
     case 'POST /report':
       return reportProblem(req, env, user);
+    case 'GET /flags':
+      return health.flagsFor(env, isAdmin);
+    case 'POST /health':
+      return health.report(req, env, user);
+    case 'GET /admin/flags':
+      return isAdmin ? health.adminFlags(env) : json({ error: 'not_admin' }, 403);
+    case 'POST /admin/flag':
+      return isAdmin ? health.setFlag(req, env) : json({ error: 'not_admin' }, 403);
+    case 'GET /admin/health':
+      return isAdmin ? health.adminHealth(env) : json({ error: 'not_admin' }, 403);
+    case 'POST /admin/test-alert':
+      return isAdmin ? health.testAlert(env) : json({ error: 'not_admin' }, 403);
     case 'GET /admin/problems':
       return isAdmin ? listProblems(env) : json({ error: 'not_admin' }, 403);
     case 'GET /admin/reports':
@@ -373,6 +386,10 @@ export default {
       console.error(e);
       return json({ error: 'server' }, 500);
     }
+  },
+  // The hourly cron ([triggers] in wrangler.toml): playback alarms.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(health.hourly(env).catch((e) => console.error('hourly', e)));
   },
 };
 
@@ -420,6 +437,7 @@ border-radius:12px;padding:10px 14px;outline:none}
 .search:focus{border-color:var(--blue)}
 .chip{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:20px;padding:6px 14px}
 .chip.on{background:rgba(14,165,224,.15);border-color:var(--blue);color:var(--blue2)}
+.bars{display:flex;align-items:flex-end;gap:2px;height:42px;margin-top:8px}.bars i{display:block;width:6px;border-radius:2px}
 h2.sec{font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:30px 0 12px}
 .user{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin-bottom:10px;overflow:hidden}
 .user .row{display:flex;align-items:center;gap:14px;padding:14px 16px}
@@ -487,6 +505,10 @@ background:#22152a;border:1px solid var(--blue);color:var(--text);padding:10px 1
       <button class="ghost" id="reload">Refresh</button>
     </div>
     <div id="users"></div>
+    <h2 class="sec">App switches</h2>
+    <div id="flags"></div>
+    <h2 class="sec">Playback health (last 24 h)</h2>
+    <div id="health"></div>
     <h2 class="sec">Problems reported</h2>
     <div id="problems"></div>
     <h2 class="sec">Reported Jarvix replies</h2>
@@ -554,6 +576,7 @@ async function load() {
   st.append(stat(s.users, 'Users'), stat(s.activeToday, 'Active today', 'blue'), stat(s.phones, 'Phones signed in'),
     stat(s.pending, 'Waiting for approval', 'amber'), stat(s.banned, 'Banned', 'pink'), stat(s.aiChatsToday, 'Jarvix chats today', 'blue'));
   render();
+  loadFlags(); loadHealth();
   var pr = await api('GET', '/admin/problems').catch(function () { return { problems: [] }; });
   var pbox = $('problems'); pbox.textContent = '';
   if (!pr.problems.length) pbox.append(el('div', 'empty', 'No problems reported.'));
@@ -570,6 +593,55 @@ async function load() {
     var c = el('div', 'report'), h = el('div', 'h');
     h.append(el('span', '', x.email || ''), el('span', '', ago(x.at)));
     c.append(h, el('div', 'q', x.said ? 'They said: ' + x.said : ''), el('div', 'a', x.reply));
+    box.append(c);
+  });
+}
+var FLAG_NAMES = { rewind: ['JARX Rewind', { off: 'Off', me: 'Only me', everyone: 'Everyone' }] };
+async function loadFlags() {
+  var box = $('flags'); box.textContent = '';
+  var f = await api('GET', '/admin/flags').catch(function () { return null; });
+  if (!f) { box.append(el('div', 'empty', 'Could not load the switches.')); return; }
+  Object.keys(f.flags).forEach(function (name) {
+    var row = el('div', 'report'), h = el('div', 'h');
+    var label = FLAG_NAMES[name] ? FLAG_NAMES[name][0] : name;
+    h.append(el('span', '', label), el('span', '', 'now: ' + ((FLAG_NAMES[name] || [0, {}])[1][f.flags[name]] || f.flags[name])));
+    var acts = el('div', 'acts');
+    f.choices[name].forEach(function (v) {
+      var b = el('button', v === f.flags[name] ? 'ok' : 'ghost', (FLAG_NAMES[name] || [0, {}])[1][v] || v);
+      b.onclick = function () { act('/admin/flag', { name: name, value: v }, label + ': ' + b.textContent); };
+      acts.append(b);
+    });
+    row.append(h, el('div', 'q', name === 'rewind' ? 'Phones also show Rewind only from 1 Dec to 7 Jan.' : ''), acts);
+    box.append(row);
+  });
+}
+async function loadHealth() {
+  var box = $('health'); box.textContent = '';
+  var hl = await api('GET', '/admin/health').catch(function () { return null; });
+  if (!hl) { box.append(el('div', 'empty', 'Could not load playback health.')); return; }
+  var top = el('div', 'acts');
+  var t = el('button', 'ghost', hl.telegram ? 'Send test alert' : 'Telegram not set up');
+  t.disabled = !hl.telegram;
+  t.onclick = async function () { try { await api('POST', '/admin/test-alert'); toast('Test alert sent to Telegram'); } catch (e) { toast('Failed: ' + e.message); } };
+  top.append(t); box.append(top);
+  if (!hl.day.length) { box.append(el('div', 'empty', 'No plays reported yet (phones on 62+ send hourly).')); return; }
+  hl.day.forEach(function (r) {
+    var total = r.played + r.failed, share = total ? Math.round(r.failed * 100 / total) : 0;
+    var c = el('div', 'report'), h = el('div', 'h');
+    h.append(el('span', '', r.source + '  v' + r.versions), el('span', '', share + '% failed'));
+    var why = hl.why[r.source] || {};
+    var whyText = Object.keys(why).map(function (k) { return k + ' ' + why[k]; }).join(' · ');
+    c.append(h, el('div', 'a', total + ' plays, ' + r.failed + ' failed, ' + r.phones + ' phones (' + r.failingPhones + ' with failures)'),
+      el('div', 'q', whyText));
+    var bars = el('div', 'bars');
+    hl.hourly.filter(function (x) { return x.source === r.source; }).forEach(function (x) {
+      var n = x.played + x.failed, b = el('i');
+      b.style.height = Math.max(3, Math.min(40, n)) + 'px';
+      b.style.background = n && x.failed / n > 0.2 ? 'var(--pink)' : 'var(--green)';
+      b.title = new Date(x.hour).toLocaleString() + ': ' + x.failed + '/' + n + ' failed';
+      bars.append(b);
+    });
+    c.append(bars);
     box.append(c);
   });
 }
@@ -760,6 +832,13 @@ the server does not store chats. It only counts messages per day (for the daily 
 and keeps replies you report, so the owner can check them. To tag songs with moods,
 JARX also sends song titles, artists and albums (nothing about you); those tags are
 shared by everyone.</p>
+
+<h2>Playback health</h2>
+<p>From version 2.3.4, JARX sends the server, once an hour, how many songs played and how
+many failed to play, per music source and plugin version, with the kind of error (for
+example "timeout"). No song names and nothing about what you listen to. It is linked to
+your account only to count how many phones have a problem, and deleted after 30 days.
+If a source starts failing for many people, the owner gets an alert to fix it fast.</p>
 
 <h2>Report a problem</h2>
 <p>When you send a problem from Settings › Report a problem, the server keeps what you
