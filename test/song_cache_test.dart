@@ -32,6 +32,15 @@ void main() {
         } catch (_) {}
         return;
       }
+      if (req.uri.path == '/list.m3u8') {
+        req.response.headers.contentType =
+            ContentType('application', 'vnd.apple.mpegurl');
+        const body = '#EXTM3U\nhttps://example.com/seg0.ts\n';
+        req.response.contentLength = body.length;
+        req.response.write(body);
+        await req.response.close();
+        return;
+      }
       final range = req.headers.value('range');
       final from = range == null
           ? 0
@@ -125,6 +134,14 @@ void main() {
     expect(cache.lookup('2'), isNull);
     expect(cache.lookup('1'), isNotNull);
     expect(cache.lookup('3'), isNotNull);
+  });
+
+  test('an HLS playlist passes through but is never kept', () async {
+    final cache = SongCache.at(dir);
+    final link = await cache.tee('yt::p', up('list.m3u8'), null);
+    expect(String.fromCharCodes(await read(link)), startsWith('#EXTM3U'));
+    await settle();
+    expect(cache.lookup('yt::p'), isNull);
   });
 
   test('a made-up link gets nothing', () async {

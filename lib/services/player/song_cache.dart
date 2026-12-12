@@ -106,7 +106,12 @@ class SongCache {
 
       // Saved only when this request is the whole song from its start.
       final range = req.headers.value('range')?.replaceAll(' ', '');
+      // Never a playlist (HLS): its links expire, so a saved copy would
+      // break the song a few hours later.
+      final playlist =
+          upRes.headers.contentType?.mimeType.contains('mpegurl') ?? false;
       final whole = req.method == 'GET' &&
+          !playlist &&
           upRes.contentLength > 0 &&
           (upRes.statusCode == HttpStatus.ok ||
               (upRes.statusCode == HttpStatus.partialContent &&

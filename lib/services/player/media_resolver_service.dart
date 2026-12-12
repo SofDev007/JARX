@@ -203,7 +203,13 @@ class MediaResolverService {
               ? null
               : streamHeadersToMap(selectedStream.headers),
         );
-        if (SongCache.disabled || uri.scheme == 'file') return source;
+        // HLS (YouTube since Dec 2026) is a playlist of short pieces, not
+        // one file the song cache could keep: played directly.
+        if (SongCache.disabled ||
+            uri.scheme == 'file' ||
+            selectedStream?.format == 'hls') {
+          return source;
+        }
         try {
           // Through the song cache, which keeps it if it plays to the end.
           return ResolvedMediaSource(

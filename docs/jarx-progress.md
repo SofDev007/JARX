@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 29 Nov 2026 (build 59 rebuilt with the phone-vs-laptop updater filter).
+Last updated: 12 Dec 2026 (2.3.4+62 code changes: YouTube songs play again; not built yet).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -79,6 +79,33 @@ rounds on the phone. Builds 50–53 were released as compulsory updates.
 | 57 | 2.2.12 | Jam: listen together (any accounts, up to 8 phones) with link + QR + scan; video keeps playing under the notification panel |
 | 58 | 2.3.2 | Jam: host lets people in (animated request/waiting/joined), join by typing the code, shared Jam Queue (Up Next = "Jam Queue", queue edits shared, who added what), no autoplay when starting a Jam; fix: the phone that picked a song kept the old one |
 | 59 | 2.3.3 | Jam fixes: links no longer open "Page Not Found" (Flutter deep linking off), queued songs play right after the current one in a Jam, code box above the keyboard; Jam Queue section removed from the Jam sheet; updater only counts releases with a file for this device (APK for phones, `windows` installer for the laptop) |
+
+## 2.3.4+62: YouTube songs play again (12 Dec 2026, code only, not built)
+
+Build 60 is the laptop app and 61 is kept for the laptop change list, so the
+next phone build is 62.
+
+What broke: since early Dec 2026 YouTube wants a "proof of origin" token. The
+ANDROID client gives only scrambled (cipher) links and the IOS client's links
+serve just the first ~1 MB, then 403. mpv asks for the whole file, got the
+403 text, and failed ("Playback issue detected"); only songs already in the
+song cache played.
+
+Fix:
+
+- Plugins ytmusic v7 and ytvideo v8 get songs from the VISIONOS client's
+  HLS playlist: audio only, itag 234 (~128 kbps AAC, "High") and 233 (~48
+  kbps, "Low"), full length, no token needed (needs visitorData). The old
+  clients stay as the fallback. Built files + updated plugin list:
+  `jarx-releases/plugins-62` (not uploaded yet).
+- App: HLS songs skip the song cache (a playlist's links expire in ~6 h); the
+  song cache never saves a playlist.
+- App: when a song breaks, the other-source search tries JioSaavn on its own
+  first, YouTube copies only when JioSaavn has nothing; that search gets 30 s
+  instead of 15.
+- App: downloads of HLS songs fetch every piece, drop each piece's ID3 tag
+  and join them into one `.aac` file (Rust, `transfer.rs`). An HLS download
+  that is paused starts over.
 
 ## How phone control works (54)
 

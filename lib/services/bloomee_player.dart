@@ -684,8 +684,11 @@ class BloomeeMusicPlayer extends BaseAudioHandler
         await engine.stop(keepLoadingState: true);
         if (!alive()) return;
 
+        // Finding the song on another source searches every plugin first:
+        // more time than playing it straight.
+        final budget = Duration(seconds: _replaceOnRetry == track.id ? 30 : 15);
         _currentResolveOp = CancelableOperation.fromFuture(
-          _resolveWithFallback(track).timeout(const Duration(seconds: 15)),
+          _resolveWithFallback(track).timeout(budget),
         );
         final resolved = await _currentResolveOp!.valueOrCancellation();
         if (resolved == null || !alive()) return;
