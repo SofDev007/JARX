@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 12 Dec 2026 (2.3.4+62 code changes: YouTube songs play again; not built yet).
+Last updated: 12 Dec 2026 (2.3.4+62: all changes in code; 62_developer APK built for the owner's phone, not installed, not released).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -80,7 +80,7 @@ rounds on the phone. Builds 50–53 were released as compulsory updates.
 | 58 | 2.3.2 | Jam: host lets people in (animated request/waiting/joined), join by typing the code, shared Jam Queue (Up Next = "Jam Queue", queue edits shared, who added what), no autoplay when starting a Jam; fix: the phone that picked a song kept the old one |
 | 59 | 2.3.3 | Jam fixes: links no longer open "Page Not Found" (Flutter deep linking off), queued songs play right after the current one in a Jam, code box above the keyboard; Jam Queue section removed from the Jam sheet; updater only counts releases with a file for this device (APK for phones, `windows` installer for the laptop) |
 
-## 2.3.4+62: YouTube songs play again (12 Dec 2026, code only, not built)
+## 2.3.4+62: YouTube songs play again, JARX Rewind, faster Jarvix (12 Dec 2026)
 
 Build 60 is the laptop app and 61 is kept for the laptop change list, so the
 next phone build is 62.
@@ -106,6 +106,52 @@ Fix:
 - App: downloads of HLS songs fetch every piece, drop each piece's ID3 tag
   and join them into one `.aac` file (Rust, `transfer.rs`). An HLS download
   that is paused starts over.
+
+Also in 62 (all approved 12 Dec):
+
+- **Search suggestions:** YouTube Music suggestions by default. Everyone on
+  iTunes suggestions is switched once; a later manual pick is kept.
+- **Silly comparisons** in Your corner: whole numbers only (1-999), kettle
+  gone; added Indian movies (3 Idiots, DDLJ, HAHK, Gangs of Wasseypur,
+  Baahubali, Lagaan), chai, cooker whistles, board exam, ODI, Test, Rajdhani,
+  ISS, sunlight, wedding, Chandrayaan-3, Harry Potter.
+- **Jarvix, faster:** each message sends only what it needs (~1.9k tokens
+  for chat, ~2.9k for a mix, was ~8k, which filled Groq's free per-minute
+  budget after two messages); chat goes to Groq gpt-oss-20b first, mixes
+  and how-tos to 120b; then Workers AI, OpenRouter last; 8 s per provider;
+  provider and time in the log. The phone shows the reply before it searches
+  the song, and reads playlists/stats once per 5 minutes.
+- **Jarvix, controls:** "pause", "volume 40", "agla gaana", "sleep in 30
+  min", "repeat", "shuffle off", "lyrics" work at once on the phone (no AI).
+  The AI can also queue a song, like, add to a playlist, save a mix as a
+  playlist, download, open lyrics/equalizer/Your corner/settings, play the
+  music video and open Jam. Playlist changes and downloads ask first;
+  nothing is ever deleted. Only 62+ apps are offered actions.
+- **JARX Rewind** (hidden until the owner switches it on): Home tile
+  "Rewind <year>" first in every layout, 1 Dec-7 Jan. Opens with the
+  owner's own reverse sound, "Going Back in Time", months ticking back and a
+  fast backwards helix of the user's covers. About 20 stories made on the
+  phone from play history + listening time: minutes (+ silly comparison),
+  guess your #1, top song, top 5, on repeat, artists, month-by-month #1, top
+  artist, top 5 artists, languages, moods, time of day, listening age
+  (weighted median release year + 17; album year or iTunes, shown only with
+  enough data), records (biggest day, streak, first song), new artists, Jam
+  (only if used), a Jarvix verdict, a share card + "save your Top 50", and
+  features to try next year (Jam there only for people without the Jam
+  slide). Tap right/left, hold to pause, share any story as a picture. The
+  top 5 songs play behind it from about the chorus. Nothing is uploaded.
+  Switch: /admin › App switches › Off / Only me / Everyone. A developer
+  build (`--dart-define=JARX_REWIND=true`) always shows it.
+- **Playback health + Telegram alarms:** phones send hourly totals of songs
+  played / failed per source and plugin version with the error kind (no song
+  names). The server checks every hour; a source failing >20% on 3+ phones
+  sends the owner a Telegram message (once per 6 h). /admin shows the
+  sources with 48 h bars and a "Send test alert" button. Privacy page says
+  so. The owner watches yt-dlp and NewPipeExtractor releases on GitHub.
+
+Before releasing 62: run `server/schema.sql` on the live D1, deploy the
+server from this branch (it has the laptop sign-in page too), upload
+plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
 
 ## How phone control works (54)
 
