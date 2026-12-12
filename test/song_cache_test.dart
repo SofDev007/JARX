@@ -185,6 +185,21 @@ void main() {
       expect(cache.lookup('yt::i'), isNull, reason: 'not read from the start');
     });
 
+    test('pieces may not point at the phone or the home network', () {
+      final list = Uri.parse('https://manifest.googlevideo.com/x/index.m3u8');
+      bool ok(String u) => hlsPieceAllowed(Uri.parse(u), list);
+      expect(ok('https://rr3---sn-abc.googlevideo.com/seg.ts'), isTrue);
+      expect(ok('https://8.8.8.8/seg.ts'), isTrue);
+      expect(ok('http://127.0.0.1:8080/x'), isFalse);
+      expect(ok('http://localhost/x'), isFalse);
+      expect(ok('http://192.168.1.1/admin'), isFalse);
+      expect(ok('http://10.0.0.5/x'), isFalse);
+      expect(ok('http://169.254.169.254/x'), isFalse);
+      expect(ok('http://[::1]/x'), isFalse);
+      expect(ok('http://[fd00::1]/x'), isFalse);
+      expect(ok('file:///etc/passwd'), isFalse);
+    });
+
     test('ranges', () {
       expect(byteRange(null, 100), (0, 99));
       expect(byteRange('bytes=0-', 100), (0, 99));

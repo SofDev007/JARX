@@ -316,6 +316,8 @@ Future<List<int>> fetchHlsSong(HttpClient client, Uri playlist,
       if (l.trim().isNotEmpty && !l.startsWith('#')) playlist.resolve(l.trim())
   ];
   if (urls.isEmpty) throw HttpException('empty playlist', uri: playlist);
+  final bad = urls.where((u) => !hlsPieceAllowed(u, playlist));
+  if (bad.isNotEmpty) throw HttpException('piece not allowed', uri: bad.first);
   final pieces = List<List<int>>.filled(urls.length, const []);
   var next = 0;
   Future<void> worker() async {
@@ -327,4 +329,22 @@ Future<List<int>> fetchHlsSong(HttpClient client, Uri playlist,
 
   await Future.wait([for (var w = 0; w < min(parallel, urls.length); w++) worker()]);
   return [for (final p in pieces) ...p];
+}
+
+/// A playlist may not send JARX's server to this phone or the home network:
+/// pieces are http(s), on the playlist's own host or a public one.
+bool hlsPieceAllowed(Uri piece, Uri playlist) {
+  if (piece.scheme != 'https' && piece.scheme != 'http') return false;
+  final h = piece.host.toLowerCase();
+  if (h == playlist.host.toLowerCase()) return true;
+  if (h.isEmpty || h == 'localhost' || h.endsWith('.localhost')) return false;
+  final ip = InternetAddress.tryParse(h);
+  if (ip == null) return true; // ponytail: a name pointing at a local IP still passes
+  if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) return false;
+  final b = ip.rawAddress;
+  if (ip.type == InternetAddressType.IPv4) {
+    return !(b[0] == 0 || b[0] == 10 || (b[0] == 100 && b[1] >= 64 && b[1] < 128) ||
+        (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168));
+  }
+  return (b[0] & 0xfe) != 0xfc; // IPv6 private (fc00::/7)
 }
