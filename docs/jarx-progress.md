@@ -181,7 +181,7 @@ Final 62 round (13 Dec):
   the final APK doesn't: Rewind shows by the admin switch.
 
 Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
-"Christmas" switch rename and gifts (new `gifts` table) are NOT deployed yet.
+"Christmas" switch rename and gifts (`gifts` table) deployed 13 Dec (a2e2424f).
 
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
