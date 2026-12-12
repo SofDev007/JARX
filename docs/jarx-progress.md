@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 12 Dec 2026 (2.3.4+62: all changes in code; 62_developer APK built for the owner's phone, not installed, not released).
+Last updated: 13 Dec 2026 (2.3.4+62 final APK built: jarx_android_v2.3.4+62_arm64-v8a.apk; server deployed; not released).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -149,8 +149,29 @@ Also in 62 (all approved 12 Dec):
   sources with 48 h bars and a "Send test alert" button. Privacy page says
   so. The owner watches yt-dlp and NewPipeExtractor releases on GitHub.
 
-Before releasing 62: run `server/schema.sql` on the live D1, deploy the
-server from this branch (it has the laptop sign-in page too), upload
+Final 62 round (13 Dec):
+
+- **Christmas snow** behind the admin switch "Christmas snow": a mild
+  snowfall over the main tabs (46 flakes, 3 depth layers, positions from the
+  time alone so it never stutters, 3 draw calls a frame), fades in, stops
+  under the full player, in the background and with reduced animations.
+  Owner turns it on 24 Dec. Idea mockups for more Christmas touches:
+  `jarx-releases/mockups/christmas` (README there).
+- **Jarvix mixes keep their songs:** found songs are saved with the chat, so
+  reopening Jarvix no longer searches every old mix again; mixes saved before
+  62 show "Tap to load songs".
+- **Rewind fixes:** listening age measured against the top 120 songs that
+  get a year (the long tail hid it), years fetched in the background while
+  the tile shows (iTunes ~20 a minute), "worked out from N songs"; Jams
+  counted per year (joined/started + songs heard together) in the synced
+  listening stats (only from 62: earlier Jams left no record); every "try
+  these" feature opens that feature, Jam always listed.
+- Developer builds still force Rewind on (`--dart-define=JARX_REWIND=true`);
+  the final APK doesn't: Rewind shows by the admin switch.
+
+Server deployed 12 Dec (tables + code) and 13 Dec (snow switch).
+
+Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
 
 ## How phone control works (54)
