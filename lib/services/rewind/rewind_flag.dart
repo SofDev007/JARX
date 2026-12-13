@@ -34,6 +34,11 @@ class RewindFlag {
   /// lights, Jarvix's hat and Christmas chat.
   static final christmas = ValueNotifier<bool>(false);
 
+  /// Which page of the Home card comes first (admin switch "Home card
+  /// order"): 'auto' (Rewind first until 26 Dec, then Christmas/New Year),
+  /// 'rewind' or 'christmas'.
+  static final homeCardOrder = ValueNotifier<String>('auto');
+
   /// Reads the owner's switches (GET /flags); the last answer is kept for
   /// offline starts.
   static Future<void> check([DateTime? now]) async {
@@ -48,6 +53,8 @@ class RewindFlag {
       year.value = (rewindDevBuild || flags['rewind'] == true) ? y : null;
       // 'snow' was the switch's first name (servers before the rename).
       christmas.value = flags['christmas'] == true || flags['snow'] == true;
+      final order = flags['homeCardOrder'];
+      homeCardOrder.value = order == 'rewind' || order == 'christmas' ? order as String : 'auto';
     }
 
     apply();

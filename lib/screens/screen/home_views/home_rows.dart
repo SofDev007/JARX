@@ -44,6 +44,7 @@ import 'package:Bloomee/services/recommendations/suggestion_blocklist.dart';
 import 'package:Bloomee/utils/load_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:Bloomee/screens/widgets/snowfall.dart' show SnowLedge;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -294,7 +295,8 @@ class _TrackRow extends StatelessWidget {
                       children: [
                         Stack(
                           children: [
-                            ClipRRect(
+                            SnowLedge(
+                                child: ClipRRect(
                               borderRadius: BorderRadius.circular(14),
                               child: LoadImageCached(
                                 imageUrl:
@@ -303,7 +305,7 @@ class _TrackRow extends StatelessWidget {
                                 width: _cardSize,
                                 height: _cardSize,
                               ),
-                            ),
+                            )),
                             // Suggestions only: never suggest this one again.
                             if (captions != null)
                               Positioned(
@@ -435,7 +437,8 @@ class _ShortcutGrid extends StatelessWidget {
   Widget _tile(_Shortcut s) {
     return GestureDetector(
       onTap: s.onTap,
-      child: Container(
+      child: SnowLedge(
+          child: Container(
         height: 56,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
@@ -461,7 +464,7 @@ class _ShortcutGrid extends StatelessWidget {
             const SizedBox(width: 6),
           ],
         ),
-      ),
+      )),
     );
   }
 }
@@ -484,7 +487,8 @@ class _TodaysMixCard extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-      child: GestureDetector(
+      child: SnowLedge(
+          child: GestureDetector(
         onTap: playAll,
         child: Container(
           height: 150,
@@ -548,7 +552,7 @@ class _TodaysMixCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -588,7 +592,8 @@ class JumpBackInCard extends StatelessWidget {
 
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: GestureDetector(
+            child: SnowLedge(
+                child: GestureDetector(
               onTap: play,
               onLongPress: () =>
                   showMoreBottomSheet(context, t, showSinglePlay: true),
@@ -697,7 +702,7 @@ class JumpBackInCard extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
+            )),
           );
         },
       ),
@@ -1133,11 +1138,12 @@ class YourPlaylistsRow extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ClipRRect(
+            SnowLedge(
+                child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: LoadImageCached(
                   imageUrl: s.image, width: _cardSize, height: _cardSize),
-            ),
+            )),
             const SizedBox(height: 7),
             Text(s.title,
                 maxLines: 1,

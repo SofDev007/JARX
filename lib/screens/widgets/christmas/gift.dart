@@ -35,8 +35,16 @@ Future<void> showGiftSheet(BuildContext context, Track track) async {
     builder: (ctx) {
       var sending = false;
       return StatefulBuilder(
-        builder: (ctx, setState) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+        // Clear of the keyboard AND of Android's navigation bar (the button
+        // sat under the nav bar on the realme 5 Pro), scrolling if short.
+        builder: (ctx, setState) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+              20,
+              18,
+              20,
+              20 +
+                  math.max(MediaQuery.viewInsetsOf(ctx).bottom,
+                      MediaQuery.viewPaddingOf(ctx).bottom)),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Gift this song 🎁', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),

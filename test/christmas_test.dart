@@ -1,22 +1,55 @@
-import 'dart:math';
-
 import 'package:Bloomee/screens/widgets/christmas/christmas_card.dart';
+import 'package:Bloomee/screens/widgets/christmas/fairy_lights.dart';
 import 'package:Bloomee/screens/widgets/christmas/gift.dart';
+import 'package:Bloomee/screens/widgets/christmas/home_card.dart';
 import 'package:Bloomee/screens/widgets/christmas/new_year.dart';
-import 'package:Bloomee/screens/widgets/snowfall.dart';
 import 'package:Bloomee/services/ai/saathi.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('the Christmas card follows the calendar', () {
-    expect(christmasCardText(DateTime(2026, 12, 13)).title, 'Christmas in 12 days');
-    expect(christmasCardText(DateTime(2026, 12, 24)).title, 'Merry Christmas');
-    expect(christmasCardText(DateTime(2026, 12, 25)).title, 'Merry Christmas');
-    expect(christmasCardText(DateTime(2026, 12, 31)).title, 'Last night of 2026');
-    expect(christmasCardText(DateTime(2027, 1, 1)).title, 'Happy New Year!');
-    expect(christmasSeason(DateTime(2027, 1, 2)), isFalse);
-    expect(christmasSeason(DateTime(2026, 11, 30)), isFalse);
+  test('the Christmas card follows the calendar (owner, 13 Dec 2026)', () {
+    String title(DateTime d) => christmasCardText(d).title;
+    expect(title(DateTime(2026, 12, 13)), 'Christmas in 12 days');
+    expect(title(DateTime(2026, 12, 14)), 'Christmas in 11 days', reason: 'one less every day');
+    expect(title(DateTime(2026, 12, 23)), 'Christmas in 2 days');
+    for (final d in [24, 25, 26]) {
+      expect(title(DateTime(2026, 12, d)), 'Merry Christmas');
+      expect(christmasCardText(DateTime(2026, 12, d)).button, 'Christmas Mix');
+    }
+    expect(title(DateTime(2026, 12, 27)), '2027 in 5 days');
+    expect(title(DateTime(2026, 12, 30)), '2027 in 2 days');
+    expect(title(DateTime(2027, 12, 27)), '2028 in 5 days', reason: 'the year is never hard-coded');
+    expect(title(DateTime(2026, 12, 31)), 'Last night of 2026');
+    expect(title(DateTime(2027, 1, 1)), 'Happy New Year!');
+    expect(title(DateTime(2027, 1, 2)), 'Happy New Year 2027');
+    expect(title(DateTime(2027, 3, 9)), 'Happy New Year 2027', reason: 'until the switch is turned off');
+    expect(christmasCardText(DateTime(2027, 1, 2)).button, 'New Year Mix');
+  });
+
+  test('the Home card: Rewind first until 26 Dec, then New Year; the switch can force it', () {
+    List<HomePage> pages(DateTime now, {String order = 'auto', bool rewind = true, bool christmas = true}) =>
+        homeCardPages(rewind: rewind, christmas: christmas, order: order, now: now);
+    expect(pages(DateTime(2026, 12, 20)), [HomePage.rewind, HomePage.christmas]);
+    expect(pages(DateTime(2026, 12, 26)), [HomePage.rewind, HomePage.christmas]);
+    expect(pages(DateTime(2026, 12, 27)), [HomePage.christmas, HomePage.rewind]);
+    expect(pages(DateTime(2027, 1, 3)), [HomePage.christmas, HomePage.rewind]);
+    expect(pages(DateTime(2026, 12, 20), order: 'christmas'), [HomePage.christmas, HomePage.rewind]);
+    expect(pages(DateTime(2026, 12, 30), order: 'rewind'), [HomePage.rewind, HomePage.christmas]);
+    expect(pages(DateTime(2026, 12, 20), rewind: false), [HomePage.christmas]);
+    expect(pages(DateTime(2026, 12, 20), christmas: false), [HomePage.rewind]);
+    expect(pages(DateTime(2026, 12, 20), rewind: false, christmas: false), isEmpty);
+  });
+
+  test('fairy lights: a tapped bulb is bright for 2 s, then fades slowly', () {
+    expect(tappedBoost(-1), 0);
+    expect(tappedBoost(0), 1);
+    expect(tappedBoost(1.99), 1);
+    expect(tappedBoost(2.75), closeTo(.5, .01));
+    expect(tappedBoost(3.5), 0);
+    for (var t = 2.0; t < 3.5; t += .01) {
+      expect(tappedBoost(t + .01), lessThanOrEqualTo(tappedBoost(t)));
+      expect((tappedBoost(t + 1 / 60) - tappedBoost(t)).abs(), lessThan(.05), reason: 'smooth');
+    }
   });
 
   test('Jarvix greets for the season, and only then', () {
@@ -42,23 +75,5 @@ void main() {
     expect(FireworksPainter.bursts(-9.5), isNotEmpty);
     expect(FireworksPainter.bursts(5).length, greaterThan(FireworksPainter.bursts(-5).length),
         reason: 'busier after midnight');
-  });
-
-  test('the shake swirl goes up, comes down smoothly and fades out', () {
-    final f = makeBurst(30, Random(5));
-    const size = Size(360, 700);
-    for (final b in f) {
-      final start = burstAt(b, 0, size).at, top = burstAt(b, .9, size).at;
-      expect(top.dy, lessThan(start.dy), reason: 'thrown up');
-      expect(burstAt(b, 3.5, size).at.dy, greaterThan(top.dy), reason: 'then drifts down');
-      for (var t = 0.0; t < burstSeconds; t += 1 / 60) {
-        final a = burstAt(b, t, size).at, c = burstAt(b, t + 1 / 60, size).at;
-        final dx = (c.dx - a.dx).abs();
-        expect((c.dy - a.dy).abs(), lessThan(25), reason: 'no jumps');
-        expect(dx < 8 || dx > size.width - 8, isTrue);
-      }
-      expect(burstAt(b, burstSeconds, size).alpha, 0);
-      expect(burstAt(b, 1, size).alpha, 1);
-    }
   });
 }

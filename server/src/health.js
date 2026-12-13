@@ -16,7 +16,13 @@ export const FAIL_SHARE = 0.2;
 export const MIN_PHONES = 3;
 const MIN_PLAYS = 10;
 
-export const FLAGS = { rewind: ['off', 'me', 'everyone'], christmas: ['off', 'me', 'everyone'] };
+export const FLAGS = {
+  rewind: ['off', 'me', 'everyone'],
+  christmas: ['off', 'me', 'everyone'],
+  // Which page of the app's Home card comes first; sent to apps as is.
+  homeCardOrder: ['auto', 'rewind', 'christmas'],
+};
+const AS_IS = new Set(['homeCardOrder']);
 
 async function flag(env, name) {
   const row = await env.DB.prepare('SELECT value FROM app_flags WHERE name = ?').bind(name).first();
@@ -28,7 +34,7 @@ export async function flagsFor(env, isAdmin) {
   const out = {};
   for (const name of Object.keys(FLAGS)) {
     const v = await flag(env, name);
-    out[name] = v === 'everyone' || (v === 'me' && isAdmin);
+    out[name] = AS_IS.has(name) ? v : v === 'everyone' || (v === 'me' && isAdmin);
   }
   return json(out);
 }

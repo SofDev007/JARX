@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 13 Dec 2026 (2.4.4+63 in progress: YouTube playback fixes phone-verified; Christmas round next. 62 built, not released).
+Last updated: 14 Dec 2026 (2.4.4+63 built: YouTube playback fixes + Christmas round; not installed or released yet. 62 built, not released).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -186,7 +186,7 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
 
-## 2.4.4+63: YouTube playback fixes (13 Dec 2026, Christmas round still to come)
+## 2.4.4+63: YouTube playback fixes + Christmas round (13-14 Dec 2026)
 
 Version 2.4.4+63 (set by the owner). Already on the branch, phone-verified
 13 Dec with a test APK of 63 (no Christmas round yet):
@@ -210,11 +210,45 @@ Version 2.4.4+63 (set by the owner). Already on the branch, phone-verified
   (25:39) past 1 min, seek to 12:50 and back to 3:20; YouTube song "NO SNITCHING"
   (2:43) past 1:12, seek to 1:50, memory 354 MB.
 
-Still to do for 63: the Christmas fix round (C1-C8: edge lighting, one
-sliding Rewind/Christmas card, fairy lights, snow only on Home/Search/Library,
-gift sheet button, shake tip and snow pile-up, logo hat, card text by date),
-the Rewind minimum (5 h / 20 songs, to confirm). Before releasing: upload
-plugins ytmusic v7 + ytvideo v8 with the APK.
+Christmas round (owner's notes C1-C8, previews in
+jarx-releases/mockups/home-card-63):
+
+- **C1 edge lighting**: the glow follows the screen's own edge (radius 10,
+  drawn on the edge so it falls inwards), even on all four sides.
+- **C2/C8 one Home card** (`christmas/home_card.dart`): Rewind and Christmas /
+  New Year are pages of one sticky stacked slider (next page stacked behind,
+  spring snap with a small bounce, rubber band at the ends, dots), moving on
+  every 30 s until touched. Text by date: "Christmas in N days" (one less each
+  day), 24-26 "Merry Christmas" + Christmas Mix, 27-30 "2027 in N days",
+  31 "Last night of 2026", 1 Jan "Happy New Year!", from 2 Jan
+  "Happy New Year 2027" + New Year Mix until the switch is turned off (year
+  never hard-coded). Order: Rewind first until 26 Dec, New Year first from
+  27 Dec; new admin switch "Home card: which page first" (Auto / Rewind first /
+  Christmas-New Year first), server FLAGS.homeCardOrder sent as is.
+- **C7 fairy lights** (`christmas/fairy_lights.dart`): 18 bulbs (cap, glass,
+  shine, glow) in three swags over the card, twinkling; a tapped bulb is bright
+  for 2 s then fades over 1.5 s, in the order touched; a finger run along the
+  string lights them one after another. No dot-lights on the card any more.
+- **C3 snow only on** Home, the Library tab itself and Search while typing
+  (stops when results show). Not in playlists, offline, local music, player.
+- **C4 gift sheet**: "Wrap it & send" stays above the Android nav bar.
+- **C5 shake tip** (`christmas/shake_tip.dart`): candy-cane bubble floating
+  under the card (no layout push, Home only). Tip 1 "Shake your phone twice to
+  make it snow"; after one shake tip 2 "Want more snow? Shake your phone".
+  Shown each app start until the person has made it snow once.
+- **Shake storm** (`snowfall.dart`, copied 1:1 from shake-tip.html): two shakes
+  within 1.5 s → ~420 fast flakes (240-400 dp/s) pile on the top edges of the
+  Home card and the screen bottom (max 14 dp, 3 dp columns); shaking on → +90
+  flakes each, pile capped; pile holds 5 s after the 2.5 s build-up after the
+  last shake, fades in 1.6 s; max 15 s, then mild snow; a new storm only after
+  3 s without shaking.
+- **C6 logo hat**: taller Home bar while Christmas is on, so the hat's tip shows.
+- **Rewind minimum**: 5 hours and 20 different songs (numbers to confirm).
+
+Tests: christmas_test (dates, page order, bulb fade), snowfall_test (where snow
+falls, shake rules, pile cap), server test (homeCardOrder). Server change NOT
+deployed yet. Before releasing: upload plugins ytmusic v7 + ytvideo v8 with
+the APK.
 
 ## How phone control works (54)
 

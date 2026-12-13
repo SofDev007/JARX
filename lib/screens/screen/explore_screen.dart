@@ -26,8 +26,8 @@ import 'package:icons_plus/icons_plus.dart';
 import '../widgets/horizontal_card_view.dart';
 import 'package:badges/badges.dart' as badges;
 import 'package:Bloomee/screens/widgets/update_tour.dart';
-import 'package:Bloomee/screens/screen/rewind/rewind_screen.dart' show RewindTile;
-import 'package:Bloomee/screens/widgets/christmas/christmas_card.dart';
+import 'package:Bloomee/screens/widgets/christmas/home_card.dart';
+import 'package:Bloomee/screens/widgets/christmas/shake_tip.dart';
 import 'package:Bloomee/services/rewind/rewind_data.dart' show prefetchRewindYears;
 import 'package:Bloomee/services/rewind/rewind_flag.dart';
 
@@ -156,7 +156,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
           ),
         ],
         child: Scaffold(
-          body: RefreshIndicator(
+          body: Stack(children: [
+            RefreshIndicator(
             color: Default_Theme.accentColor2,
             backgroundColor: Default_Theme.themeColor,
             strokeWidth: 2.5,
@@ -177,10 +178,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 SliverList(
                   delegate: SliverChildListDelegate(
                     [
-                      // JARX Rewind: first in every layout, in December.
-                      // Christmas card (admin switch), above Rewind.
-                      const ChristmasCard(),
-                      const RewindTile(),
+                      // The ONE Home card: Rewind + Christmas / New Year
+                      // pages (sticky slider), fairy lights on top.
+                      const HomeFeatureCard(),
                       BlocBuilder<SettingsCubit, SettingsState>(
                         buildWhen: (a, b) => a.homeLayout != b.homeLayout,
                         builder: (context, settings) =>
@@ -304,6 +304,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ],
             ),
           ),
+            // Christmas: the shake tip floats over Home, under the card.
+            const ShakeTipLayer(),
+          ]),
           backgroundColor: Default_Theme.themeColor,
         ),
       ),
@@ -361,8 +364,12 @@ class CustomDiscoverBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<SettingsCubit, SettingsState>(
       buildWhen: (a, b) => a.homeLayout != b.homeLayout,
-      builder: (context, state) => SliverAppBar(
+      builder: (context, state) => ValueListenableBuilder<bool>(
+        valueListenable: RewindFlag.christmas,
+        builder: (context, christmas, _) => SliverAppBar(
         floating: true,
+        // Christmas: a taller bar so the logo's Santa hat isn't cut off.
+        toolbarHeight: christmas ? 70 : kToolbarHeight,
         surfaceTintColor: Default_Theme.themeColor,
         backgroundColor: Default_Theme.themeColor,
         title: Row(
@@ -376,6 +383,7 @@ class CustomDiscoverBar extends StatelessWidget {
             const SettingsIcon(),
           ],
         ),
+      ),
       ),
     );
   }

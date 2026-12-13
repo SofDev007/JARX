@@ -24,7 +24,6 @@ import 'package:Bloomee/services/db/dao/track_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
 import 'package:Bloomee/services/recommendations/song_card.dart';
 import 'package:Bloomee/services/rewind/rewind_data.dart';
-import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:Bloomee/services/your_corner.dart';
 import 'package:Bloomee/utils/load_image.dart';
 import 'package:flutter/material.dart';
@@ -44,15 +43,17 @@ Future<void> openRewind(BuildContext context, int year) =>
           FadeTransition(opacity: a, child: child),
     ));
 
-/// The Home tile "Rewind <year>" (shown while [RewindFlag.year] is set).
-class RewindTile extends StatefulWidget {
-  const RewindTile({super.key});
+/// The Rewind page of the Home card (home_card.dart slides it with the
+/// Christmas page): the spinning checker, "Rewind <year>" and a Watch button.
+class RewindPage extends StatefulWidget {
+  const RewindPage({super.key, required this.year});
+  final int year;
 
   @override
-  State<RewindTile> createState() => _RewindTileState();
+  State<RewindPage> createState() => _RewindPageState();
 }
 
-class _RewindTileState extends State<RewindTile>
+class _RewindPageState extends State<RewindPage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _spin = AnimationController(
       vsync: this, duration: const Duration(seconds: 60))
@@ -65,63 +66,53 @@ class _RewindTileState extends State<RewindTile>
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<int?>(
-        valueListenable: RewindFlag.year,
-        builder: (context, year, _) {
-          if (year == null) return const SizedBox.shrink();
-          // Only once the year has enough listening for a story.
-          return FutureBuilder<bool>(
-            future: rewindEnough(year),
-            builder: (context, ok) => ok.data != true
-                ? const SizedBox.shrink()
-                : _tile(context, year),
-          );
-        },
-      );
-
-  Widget _tile(BuildContext context, int year) => Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-            child: GestureDetector(
-              onTap: () => openRewind(context, year),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: SizedBox(
-                  height: 110,
-                  child: Stack(fit: StackFit.expand, children: [
-                    AnimatedBuilder(
-                      animation: _spin,
-                      builder: (_, __) => CustomPaint(
-                          painter: PolarCheckerPainter(_spin.value * 60,
-                              bg: RewindColors.paper, fg: RewindColors.ink)),
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [
-                          RewindColors.ink,
-                          RewindColors.ink.withValues(alpha: .85),
-                          RewindColors.ink.withValues(alpha: 0),
-                        ], stops: const [0, .55, 1]),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text('Rewind $year',
-                              style: display(32, RewindColors.orange)),
-                          const SizedBox(height: 4),
-                          Text('Your year in music is ready. Tap to go back.',
-                              style: body(13, RewindColors.paper)),
-                        ],
-                      ),
-                    ),
-                  ]),
-                ),
-              ),
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: () => openRewind(context, widget.year),
+        child: Stack(fit: StackFit.expand, children: [
+          AnimatedBuilder(
+            animation: _spin,
+            builder: (_, __) => CustomPaint(
+                painter: PolarCheckerPainter(_spin.value * 60,
+                    bg: RewindColors.paper, fg: RewindColors.ink)),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: [
+                RewindColors.ink,
+                RewindColors.ink.withValues(alpha: .85),
+                RewindColors.ink.withValues(alpha: 0),
+              ], stops: const [0, .55, 1]),
             ),
-          );
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Rewind ${widget.year}',
+                    style: display(30, RewindColors.orange)),
+                const SizedBox(height: 4),
+                Text('Your year in music is ready. Tap to go back.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: body(13, RewindColors.paper)),
+                const Spacer(),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: RewindColors.orange,
+                    foregroundColor: RewindColors.ink,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => openRewind(context, widget.year),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Watch',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+          ),
+        ]),
+      );
 }
 
 class RewindScreen extends StatefulWidget {

@@ -24,12 +24,14 @@ class EdgeGlow extends StatefulWidget {
   const EdgeGlow(
       {super.key,
       required this.onDone,
-      this.radius = 44,
+      this.radius = 10,
       this.duration = const Duration(milliseconds: 2600)});
   final VoidCallback onDone;
   final Duration duration;
 
-  /// The screen's corner radius (phones are rounded; most are ~40-50).
+  /// Corner radius of the glow. Small on purpose: a phone with rounder
+  /// corners hides the glow's corner under its own screen edge, while a big
+  /// radius on a squarer screen (realme 5 Pro) cut the corners inwards.
   final double radius;
 
   @override
@@ -100,11 +102,14 @@ class EdgeGlowPainter extends CustomPainter {
     ).createShader(rect);
     // Breathes a little while it's lit.
     final breath = 0.92 + 0.08 * math.sin(t * math.pi * 6);
-    // (width, blur, strength): a wide soft haze, a glow, a bright thin rim.
+    // (width, blur, strength): a wide soft haze, a glow, a bright rim. Each
+    // stroke is centred ON the screen edge, so its outer half is off screen
+    // and the light falls inwards from the very edge, the same on all sides.
+    final edge = RRect.fromRectAndRadius(rect, Radius.circular(radius));
     for (final (w, blur, a) in [
-       (14.0 * breath, 10.0, 0.35), // soft haze: narrower, less spread
-      (6.0 * breath, 4.0, 0.7),    // glow: hugs the edge
-      (2.5, 0.0, 0.95),            // thin bright rim
+      (44.0 * breath, 20.0, 0.42), // soft haze reaching into the screen
+      (16.0 * breath, 7.0, 0.75), // glow
+      (5.0, 1.2, 1.0), // bright rim
     ]) {
       final paint = Paint()
         ..style = PaintingStyle.stroke
@@ -112,10 +117,7 @@ class EdgeGlowPainter extends CustomPainter {
         ..shader = shader
         ..color = Color.fromRGBO(255, 255, 255, a * o);
       if (blur > 0) paint.maskFilter = MaskFilter.blur(BlurStyle.normal, blur);
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(rect.deflate(w / 2),
-              Radius.circular(math.max(0, radius - w / 2))),
-          paint);
+      canvas.drawRRect(edge, paint);
     }
   }
 

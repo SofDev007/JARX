@@ -563,17 +563,20 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
     return tk;
   };
   const ft = await newPhone('h1'), p1 = await newPhone('h2');
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false }, 'off by default');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto' }, 'off by default');
   assert.equal((await call('POST', '/admin/flag', { token: ft, body: { name: 'rewind', value: 'everyone' } })).status, 403);
   assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'nope' } })).status, 400);
   await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'me' } });
-  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true, christmas: false }, 'only me: the owner sees it');
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false }, '...and nobody else');
+  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true, christmas: false, homeCardOrder: 'auto' }, 'only me: the owner sees it');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto' }, '...and nobody else');
   await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'everyone' } });
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: false });
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: false, homeCardOrder: 'auto' });
   await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'everyone' } });
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: true }, 'christmas switch');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: true, homeCardOrder: 'auto' }, 'christmas switch');
   assert.equal((await call('GET', '/admin/flags', { token: owner })).body.flags.rewind, 'everyone');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'homeCardOrder', value: 'christmas' } });
+  assert.equal((await call('GET', '/flags', { token: ft })).body.homeCardOrder, 'christmas', 'card order is sent as is');
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'homeCardOrder', value: 'me' } })).status, 400);
 
   // Three phones, YouTube Music failing on all of them: one alarm.
   const hour = Math.floor(Date.now() / 3600_000) * 3600_000;

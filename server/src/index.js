@@ -605,7 +605,7 @@ async function load() {
     box.append(c);
   });
 }
-var FLAG_NAMES = { rewind: ['JARX Rewind', { off: 'Off', me: 'Only me', everyone: 'Everyone' }], christmas: ['Christmas (Home card, snow, lights, Jarvix hat)', { off: 'Off', me: 'Only me', everyone: 'Everyone' }] };
+var FLAG_NAMES = { rewind: ['JARX Rewind', { off: 'Off', me: 'Only me', everyone: 'Everyone' }], christmas: ['Christmas (Home card, snow, lights, Jarvix hat)', { off: 'Off', me: 'Only me', everyone: 'Everyone' }], homeCardOrder: ['Home card: which page first', { auto: 'Auto (Rewind until 26 Dec, then New Year)', rewind: 'Rewind first', christmas: 'Christmas / New Year first' }] };
 async function loadFlags() {
   var box = $('flags'); box.textContent = '';
   var f = await api('GET', '/admin/flags').catch(function () { return null; });
