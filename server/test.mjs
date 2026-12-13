@@ -597,6 +597,42 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   assert.deepEqual([yt.played, yt.failed, yt.phones, yt.failingPhones], [6, 9, 3, 3]);
   assert.deepEqual(hl.body.why.ytmusic, { http403: 9 }, 'error kinds, junk dropped');
   assert.equal((await call('GET', '/admin/health', { token: ft })).status, 403);
+  // Health by phone: whose phone, which phone, what went wrong.
+  const mine = hl.body.byPhone.find((p) => p.user === 'h1' && p.source === 'ytmusic');
+  assert.deepEqual([mine.device, mine.played, mine.failed, mine.why.http403], ['Phone', 2, 3, 3]);
+  assert.equal(mine.email, 'h1@x.com');
+
+  // "Chosen people": only the ticked accounts (and the owner) get the switch.
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'chosen' } })).status, 400, 'chosen needs a list');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'chosen', users: ['h2', 'nobody', 7] } });
+  assert.equal((await call('GET', '/flags', { token: p1 })).body.christmas, true, 'ticked');
+  assert.equal((await call('GET', '/flags', { token: ft })).body.christmas, false, 'not ticked');
+  assert.equal((await call('GET', '/flags', { token: owner })).body.christmas, true, 'the owner sees it');
+  assert.deepEqual((await call('GET', '/admin/flags', { token: owner })).body.users.christmas, ['h2'], 'only real accounts kept');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'everyone' } });
+
+  // Messages from the owner: delivered once, then seen.
+  assert.equal((await call('POST', '/admin/message', { token: ft, body: { id: 'h2', text: 'hi' } })).status, 403);
+  assert.equal((await call('POST', '/admin/message', { token: owner, body: { id: 'h2', text: '   ' } })).status, 400);
+  assert.equal((await call('POST', '/admin/message', { token: owner, body: { id: 'ghost', text: 'hi' } })).status, 404);
+  await call('POST', '/admin/message', { token: owner, body: { id: 'h2', text: 'Hello from boss ' + 'x'.repeat(600) } });
+  const inboxMsgs = (await call('GET', '/inbox', { token: p1 })).body.messages;
+  assert.equal(inboxMsgs.length, 1);
+  assert.equal(inboxMsgs[0].text.length, 500, 'cut to 500 characters');
+  assert.equal((await call('GET', '/inbox', { token: p1 })).body.messages.length, 0, 'delivered only once');
+  assert.equal((await call('GET', '/inbox', { token: ft })).body.messages.length, 0, 'not to anyone else');
+  await call('POST', '/inbox/seen', { token: ft, body: { ids: [inboxMsgs[0].id] } }); // someone else's: ignored
+  let msg = (await call('GET', '/admin/messages', { token: owner })).body.messages[0];
+  assert.ok(msg.delivered_at && !msg.seen_at);
+  await call('POST', '/inbox/seen', { token: p1, body: { ids: [inboxMsgs[0].id] } });
+  msg = (await call('GET', '/admin/messages', { token: owner })).body.messages[0];
+  assert.ok(msg.seen_at, 'seen');
+  assert.equal(msg.email, 'h2@x.com');
+
+  // Banned/waiting: the date it happened is kept (the admin page hides them from All after 3 days).
+  await call('POST', '/admin/ban', { token: owner, body: { id: 'h1', reason: 'test' } });
+  assert.ok(db.prepare("SELECT status_at FROM users WHERE id = 'h1'").get().status_at > Date.now() - 60_000);
+  await call('POST', '/admin/unban', { token: owner, body: { id: 'h1' } });
 
   const sent = [];
   const realFetch = globalThis.fetch;

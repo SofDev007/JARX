@@ -472,7 +472,8 @@ export const REPORTS_PER_DAY = 20;
 
 export async function listReports(env) {
   const { results } = await env.DB.prepare(
-    `SELECT r.at, r.said, r.reply, u.email FROM ai_reports r LEFT JOIN users u ON u.id = r.user_id
+    `SELECT r.at, r.said, r.reply, r.user_id AS user, u.email, u.name, u.photo
+     FROM ai_reports r LEFT JOIN users u ON u.id = r.user_id
      ORDER BY r.id DESC LIMIT 50`).all();
   return json({ reports: results });
 }

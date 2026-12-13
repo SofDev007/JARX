@@ -17,8 +17,9 @@ export const MIN_PHONES = 3;
 const MIN_PLAYS = 10;
 
 export const FLAGS = {
-  rewind: ['off', 'me', 'everyone'],
-  christmas: ['off', 'me', 'everyone'],
+  // 'chosen': only the people the owner ticked (app_flags '<name>:users').
+  rewind: ['off', 'me', 'chosen', 'everyone'],
+  christmas: ['off', 'me', 'chosen', 'everyone'],
   // Which page of the app's Home card comes first; sent to apps as is.
   homeCardOrder: ['auto', 'rewind', 'christmas'],
 };
@@ -29,27 +30,51 @@ async function flag(env, name) {
   return row?.value ?? FLAGS[name][0];
 }
 
+/** The people ticked for a 'chosen' switch. */
+async function chosen(env, name) {
+  try {
+    const v = JSON.parse((await env.DB.prepare('SELECT value FROM app_flags WHERE name = ?').bind(name + ':users').first())?.value || '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch { return []; }
+}
+
 /** GET /flags: what this person's app should show. */
-export async function flagsFor(env, isAdmin) {
+export async function flagsFor(env, user, isAdmin) {
   const out = {};
   for (const name of Object.keys(FLAGS)) {
     const v = await flag(env, name);
-    out[name] = AS_IS.has(name) ? v : v === 'everyone' || (v === 'me' && isAdmin);
+    out[name] = AS_IS.has(name) ? v
+      : v === 'everyone' || ((v === 'me' || v === 'chosen') && isAdmin)
+        || (v === 'chosen' && (await chosen(env, name)).includes(user.id));
   }
   return json(out);
 }
 
 export async function adminFlags(env) {
-  const out = {};
-  for (const name of Object.keys(FLAGS)) out[name] = await flag(env, name);
-  return json({ flags: out, choices: FLAGS });
+  const out = {}, users = {};
+  for (const name of Object.keys(FLAGS)) {
+    out[name] = await flag(env, name);
+    if (FLAGS[name].includes('chosen')) users[name] = await chosen(env, name);
+  }
+  return json({ flags: out, choices: FLAGS, users });
 }
 
+const put = (env, name, value) => env.DB.prepare(
+  'INSERT INTO app_flags (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value').bind(name, value);
+
+/** {name, value} and, for 'chosen', users: [ids] (only real accounts kept). */
 export async function setFlag(req, env) {
   const b = await req.json().catch(() => null);
   if (!b || !FLAGS[b.name]?.includes(b.value)) return json({ error: 'bad_body' }, 400);
-  await env.DB.prepare('INSERT INTO app_flags (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value')
-    .bind(b.name, b.value).run();
+  const stmts = [put(env, b.name, b.value)];
+  if (b.value === 'chosen') {
+    if (!Array.isArray(b.users)) return json({ error: 'bad_body' }, 400);
+    const ids = [...new Set(b.users.filter((x) => typeof x === 'string'))].slice(0, 500);
+    const real = [];
+    for (const id of ids) if (await env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(id).first()) real.push(id);
+    stmts.push(put(env, b.name + ':users', JSON.stringify(real)));
+  }
+  await env.DB.batch(stmts);
   return json({ ok: true });
 }
 
@@ -75,11 +100,12 @@ export async function report(req, env, user) {
         if (n > 0) kinds[clip(k, 30)] = Math.min(n, 2000);
       }
       stmts.push(env.DB.prepare(
-        `INSERT INTO play_health (hour, user_id, source, version, app, played, failed, kinds)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(hour, user_id, source, version) DO UPDATE SET
+        `INSERT INTO play_health (hour, user_id, device, source, version, app, played, failed, kinds)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(hour, user_id, device, source, version) DO UPDATE SET
            played = played + excluded.played, failed = failed + excluded.failed, kinds = excluded.kinds, app = excluded.app`)
-        .bind(hour, user.id, source, clip(s.version, 20), app, played, failed, JSON.stringify(kinds)));
+        .bind(hour, user.id, clip(user.session_device, 120) || '', source, clip(s.version, 20), app, played, failed,
+          JSON.stringify(kinds)));
     }
   }
   if (stmts.length) await env.DB.batch(stmts.slice(0, 200));
@@ -90,7 +116,8 @@ export async function report(req, env, user) {
 async function totals(env, since) {
   const { results } = await env.DB.prepare(
     `SELECT source, group_concat(DISTINCT version) AS versions, sum(played) AS played, sum(failed) AS failed,
-            count(DISTINCT user_id) AS phones, count(DISTINCT CASE WHEN failed > 0 THEN user_id END) AS failingPhones
+            count(DISTINCT user_id || '|' || device) AS phones,
+            count(DISTINCT CASE WHEN failed > 0 THEN user_id || '|' || device END) AS failingPhones
      FROM play_health WHERE hour >= ? GROUP BY source ORDER BY source`).bind(since).all();
   return results;
 }
@@ -112,9 +139,28 @@ export async function adminHealth(env) {
   const why = {};
   for (const k of kinds) {
     const m = (why[k.source] ??= {});
-    try { for (const [n, v] of Object.entries(JSON.parse(k.kinds || '{}'))) m[n] = (m[n] ?? 0) + v; } catch {}
+    addKinds(m, k.kinds);
   }
-  return json({ day, hourly, why, telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) });
+  // Each phone, per source: whose it is, which phone, what happened.
+  const { results: rows } = await env.DB.prepare(
+    `SELECT h.source, h.user_id, h.device, h.version, h.app, h.played, h.failed, h.kinds, u.name, u.email, u.photo
+     FROM play_health h LEFT JOIN users u ON u.id = h.user_id WHERE h.hour >= ?`).bind(now - 24 * HOUR).all();
+  const phones = {};
+  for (const r of rows) {
+    const key = r.source + '|' + r.user_id + '|' + r.device;
+    const p = (phones[key] ??= { source: r.source, user: r.user_id, name: r.name, email: r.email, photo: r.photo,
+      device: r.device, versions: [], app: r.app, played: 0, failed: 0, why: {} });
+    p.played += r.played; p.failed += r.failed;
+    if (!p.versions.includes(r.version)) p.versions.push(r.version);
+    if (r.app) p.app = r.app;
+    addKinds(p.why, r.kinds);
+  }
+  const byPhone = Object.values(phones).sort((a, b) => b.failed - a.failed || b.played - a.played);
+  return json({ day, hourly, why, byPhone, telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) });
+}
+
+function addKinds(into, text) {
+  try { for (const [n, v] of Object.entries(JSON.parse(text || '{}'))) into[n] = (into[n] ?? 0) + v; } catch {}
 }
 
 export async function telegram(env, text) {
