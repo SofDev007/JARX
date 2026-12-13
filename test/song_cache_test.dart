@@ -4,6 +4,9 @@
 
 import 'dart:io';
 
+import 'dart:typed_data';
+
+import 'package:Bloomee/services/player/hls_mkv.dart';
 import 'package:Bloomee/services/player/song_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,7 +15,22 @@ void main() {
   late Directory dir;
   final song = List<int>.generate(200000, (i) => i % 251);
   final seen = <String?>[];
-  final pieces = [song.sublist(0, 70000), song.sublist(70000, 150000), song.sublist(150000)];
+  // YouTube-style HLS pieces: an ID3 tag, then ADTS AAC frames (LC,
+  // 44.1 kHz, stereo) of slightly different sizes.
+  List<int> frame(int len, int seed) {
+    final n = len + 7;
+    return [0xFF, 0xF1, 0x50, 0x80 | (n >> 11), (n >> 3) & 0xFF,
+        ((n & 7) << 5) | 0x1F, 0xFC, for (var i = 0; i < len; i++) (i + seed) % 251];
+  }
+  final frames = [
+    for (final count in [40, 50, 20])
+      [for (var j = 0; j < count; j++) frame(300 + (j % 7) * 10, count + j)]
+  ];
+  final pieces = [
+    for (final f in frames) [0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 3, 1, 2, 3, ...f.expand((x) => x)]
+  ];
+  final aac = [for (final f in frames) ...f.expand((x) => x)];
+  String extinf(int i) => '#EXTINF:${(frames[i].length * 1024 / 44100).toStringAsFixed(6)},';
 
   var stalls = 0;
 
@@ -39,13 +57,13 @@ void main() {
       // A YouTube-style HLS song: 3 pieces of different sizes.
       if (req.uri.path == '/hls.m3u8') {
         req.response.write('#EXTM3U\n#EXT-X-TARGETDURATION:7\n'
-            '#EXTINF:6.0,\np/0\n#EXTINF:6.0,\n'
-            'http://127.0.0.1:${source.port}/p/1\n#EXTINF:3.0,\np/2\n#EXT-X-ENDLIST\n');
+            '${extinf(0)}\np/0\n${extinf(1)}\n'
+            'http://127.0.0.1:${source.port}/p/1\n${extinf(2)}\np/2\n#EXT-X-ENDLIST\n');
         await req.response.close();
         return;
       }
       if (req.uri.path == '/bad.m3u8') {
-        req.response.write('#EXTM3U\np/0\nhop\n#EXT-X-ENDLIST\n');
+        req.response.write('#EXTM3U\nhop\np/0\n#EXT-X-ENDLIST\n');
         await req.response.close();
         return;
       }
@@ -56,7 +74,8 @@ void main() {
         return;
       }
       if (req.uri.path == '/slow.m3u8') {
-        req.response.write('#EXTM3U\np/0\nstall\np/2\n#EXT-X-ENDLIST\n');
+        req.response.write('#EXTM3U\n${extinf(0)}\np/0\n${extinf(1)}\nstall\n'
+            '${extinf(2)}\np/2\n#EXT-X-ENDLIST\n');
         await req.response.close();
         return;
       }
@@ -185,30 +204,47 @@ void main() {
     expect(cache.lookup('yt::p'), isNull);
   });
 
-  group('HLS joined into one stream', () {
-    test('whole: the pieces in order, with the full length, then kept', () async {
+  group('HLS served as Matroska', () {
+    test('whole: a Matroska file of the right length, then kept as AAC',
+        () async {
       final cache = SongCache.at(dir);
       final link = await cache.teeHls('yt::h', up('hls.m3u8'));
-      expect(await read(link), song);
+      final c = HttpClient();
+      final r = await (await c.getUrl(link)).close();
+      final whole = await r.expand((x) => x).toList();
+      c.close(force: true);
+      expect(r.contentLength, whole.length);
+      expect(whole.sublist(0, 4), [0x1A, 0x45, 0xDF, 0xA3]);
       await settle();
-      expect(cache.lookup('yt::h')!.readAsBytesSync(), song);
+      expect(cache.lookup('yt::h')!.readAsBytesSync(), aac);
     });
 
-    test('a seek across pieces gets the right bytes and length', () async {
+    test('a seek anywhere gets the same bytes as reading it all', () async {
       final cache = SongCache.at(dir);
       final link = await cache.teeHls('yt::i', up('hls.m3u8'));
+      final whole = await read(link);
+      for (final at in [5, 300, whole.length ~/ 3, whole.length ~/ 2, whole.length - 40]) {
+        expect(await read(link, range: 'bytes=$at-'), whole.sublist(at),
+            reason: 'from byte $at');
+      }
       final c = HttpClient();
       final q = await c.getUrl(link);
-      q.headers.set('range', 'bytes=60000-160000');
+      q.headers.set('range', 'bytes=100-199');
       final r = await q.close();
       expect(r.statusCode, HttpStatus.partialContent);
-      expect(r.headers.value('content-range'), 'bytes 60000-160000/200000');
-      expect(r.contentLength, 100001);
-      expect(await r.expand((x) => x).toList(), song.sublist(60000, 160001));
+      expect(r.headers.value('content-range'), 'bytes 100-199/${whole.length}');
+      expect(await r.expand((x) => x).toList(), whole.sublist(100, 200));
       c.close(force: true);
-      expect(await read(link, range: 'bytes=150000-'), song.sublist(150000));
-      await settle();
-      expect(cache.lookup('yt::i'), isNull, reason: 'not read from the start');
+    });
+
+    test('every piece sits where the Cues say, with its frames', () async {
+      final c = HttpClient();
+      final mkv = await HlsMkv.open(c, up('hls.m3u8'));
+      final bytes = Uint8List.fromList(
+          await mkv.read(0, mkv.total - 1).expand((x) => x).toList());
+      expect(bytes.length, mkv.total);
+      expect(await mkv.adts(), aac);
+      c.close(force: true);
     });
 
     test('pieces may not point at the phone or the home network', () {
@@ -229,11 +265,12 @@ void main() {
     test('a piece that stalls is asked for again, not waited on for ever',
         () async {
       final c = HttpClient();
-      final bytes = await fetchHlsSong(c, up('slow.m3u8'),
+      final mkv = await HlsMkv.open(c, up('slow.m3u8'),
           pieceTimeout: const Duration(milliseconds: 300));
-      c.close(force: true);
-      expect(bytes, song);
+      await mkv.read(0, mkv.total - 1).drain<void>();
+      expect(await mkv.adts(), aac);
       expect(stalls, 2);
+      c.close(force: true);
     });
 
     test('a piece that redirects off the site fails the song', () async {

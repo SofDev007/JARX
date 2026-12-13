@@ -7,12 +7,10 @@
 // pace and saves a copy. mpv can't record by itself (the Android audio
 // libmpv has no muxers).
 //
-// YouTube songs are HLS (a playlist of ~6 s pieces) and the Android audio
-// libmpv has no HLS reader. YouTube sends each piece whole, without a size
-// and ignoring Range, so for those the server fetches all the pieces at once
-// (~0.7 s for a 3 MB song on 4G), joins them into one ADTS AAC file and serves
-// that, so mpv plays and seeks it like any file (FFmpeg's aac reader skips the
-// ID3 tag at the start of each piece).
+// YouTube songs are HLS (a playlist of ~3-7 s pieces) and the Android audio
+// libmpv has no HLS reader: for those the server builds a Matroska file on
+// the fly from the pieces (see hls_mkv.dart), so mpv starts at once, knows
+// the length and seeks straight to any piece.
 
 import 'dart:async';
 import 'dart:collection';
@@ -24,6 +22,8 @@ import 'dart:math' show Random, max, min;
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+import 'hls_mkv.dart';
 
 class SongCache {
   SongCache.at(this._dir, {this.maxBytes = 300 << 20});
@@ -96,7 +96,7 @@ class SongCache {
       return;
     }
     _asked.add(token);
-    if (link.hls) return _serveHls(req, link, token);
+    if (link.hls) return _serveHls(req, link);
     final client = HttpClient()..autoUncompress = false;
     IOSink? part;
     File? partFile;
@@ -175,18 +175,14 @@ class SongCache {
     }
   }
 
-  Future<void> _serveHls(HttpRequest req, _Link link, String token) async {
+  Future<void> _serveHls(HttpRequest req, _Link link) async {
     final res = req.response;
     try {
-      final file = await (link.joined ??= _joinHls(link, token)
-        ..catchError((Object _) {
-          link.joined = null; // the next request tries again
-          return File('');
-        }));
-      final total = await file.length();
+      final mkv = await _openHls(link);
+      final total = mkv.total;
       final asked = req.headers.value('range');
       final range = byteRange(asked, total);
-      res.headers.contentType = ContentType('audio', 'aac');
+      res.headers.contentType = ContentType('video', 'x-matroska');
       res.headers.set('accept-ranges', 'bytes');
       if (range == null) {
         res.statusCode = HttpStatus.requestedRangeNotSatisfiable;
@@ -203,16 +199,20 @@ class SongCache {
         return;
       }
       var got = 0;
-      await res.addStream(file.openRead(start, end + 1).map((c) {
+      await res.addStream(mkv.read(start, end).map((c) {
         got += c.length;
         return c;
       }));
       await res.close();
-      // Kept, like any song, once it was played from the start to the end.
+      // Kept, like any song, once it was played from the start to the end:
+      // as plain AAC, without the Matroska padding.
       if (start == 0 && end == total - 1 && got == total) {
+        await _dir.create(recursive: true);
+        final part = File('${_file(link.trackId).path}.part');
+        await part.writeAsBytes(await mkv.adts(), flush: true);
         final done = _file(link.trackId);
         if (done.existsSync()) done.deleteSync();
-        file.copySync(done.path);
+        part.renameSync(done.path);
         _trim();
       }
     } catch (e) {
@@ -226,34 +226,38 @@ class SongCache {
     }
   }
 
-  /// All of [link]'s pieces fetched at once and joined into one file. Only
-  /// the few newest joined files are kept (a song being played or preloaded).
-  Future<File> _joinHls(_Link link, String token) async {
-    final client = HttpClient();
-    try {
-      final bytes = await fetchHlsSong(client, link.upstream);
-      await _dir.create(recursive: true);
-      final f = File('${_file(link.trackId).path}.$token.hls');
-      await f.writeAsBytes(bytes, flush: true);
-      final joined = _dir
-          .listSync()
-          .whereType<File>()
-          .where((x) => x.path.endsWith('.hls'))
-          .toList()
-        ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
-      for (final old in joined.skip(4)) {
-        try {
-          old.deleteSync();
-        } catch (_) {}
-      }
-      return f;
-    } finally {
-      client.close(force: true);
+  /// [link]'s Matroska file, opened once (again after a failure). Only the
+  /// two newest HLS songs keep their pieces in memory (the one playing and
+  /// the next, preloaded).
+  Future<HlsMkv> _openHls(_Link link) {
+    final had = link.mkv;
+    if (had != null) return had;
+    final f = HlsMkv.open(_hlsClient, link.upstream);
+    f.then((_) {}, onError: (Object _) {
+      link.mkv = null; // the next request tries again
+    });
+    _recentHls
+      ..remove(link)
+      ..add(link);
+    while (_recentHls.length > 2) {
+      _recentHls.removeAt(0).mkv = null;
     }
+    return link.mkv = f;
   }
+
+  final _hlsClient = HttpClient();
+  final _recentHls = <_Link>[];
 
   /// Least recently played first, until the cache fits in [maxBytes].
   void _trim() {
+    // Joined files from builds before 63 (HLS songs are no longer joined).
+    for (final f in _dir.listSync().whereType<File>()) {
+      if (f.path.endsWith('.hls')) {
+        try {
+          f.deleteSync();
+        } catch (_) {}
+      }
+    }
     final files = _dir
         .listSync()
         .whereType<File>()
@@ -279,8 +283,8 @@ class _Link {
   final Map<String, String> headers;
   bool hls = false;
 
-  /// The HLS song joined into one file, fetched once per link.
-  Future<File>? joined;
+  /// The HLS song as Matroska, opened once per link.
+  Future<HlsMkv>? mkv;
 }
 
 /// The (start, end) bytes a Range header asks for in [total] bytes; the
@@ -292,84 +296,4 @@ class _Link {
   final start = a ?? (b == null ? 0 : max(0, total - b));
   final end = a == null ? total - 1 : min(b ?? total - 1, total - 1);
   return start <= end && start < total ? (start, end) : null;
-}
-
-/// The HLS media playlist at [playlist] as one file: every piece fetched,
-/// [parallel] at a time, two tries each, joined in order.
-Future<List<int>> fetchHlsSong(HttpClient client, Uri playlist,
-    {int parallel = 12,
-    Duration pieceTimeout = const Duration(seconds: 8)}) async {
-  // A piece is ~100 KB: one that stalls is asked for again instead of
-  // leaving the song "loading" at 0:00 for ever (the 13 Dec silent video).
-  Future<List<int>> once(Uri u) async {
-    final r = await _getChecked(client, u, playlist);
-    if (r.statusCode != HttpStatus.ok) {
-      await r.drain<void>();
-      throw HttpException('HTTP ${r.statusCode}', uri: u);
-    }
-    return (await r.toList()).expand((c) => c).toList();
-  }
-
-  Future<List<int>> get(Uri u) async {
-    for (var attempt = 1;; attempt++) {
-      try {
-        return await once(u).timeout(pieceTimeout);
-      } catch (_) {
-        if (attempt == 3) rethrow;
-      }
-    }
-  }
-
-  final text = utf8.decode(await get(playlist));
-  final urls = [
-    for (final l in LineSplitter.split(text))
-      if (l.trim().isNotEmpty && !l.startsWith('#')) playlist.resolve(l.trim())
-  ];
-  if (urls.isEmpty) throw HttpException('empty playlist', uri: playlist);
-  final bad = urls.where((u) => !hlsPieceAllowed(u, playlist));
-  if (bad.isNotEmpty) throw HttpException('piece not allowed', uri: bad.first);
-  final pieces = List<List<int>>.filled(urls.length, const []);
-  var next = 0;
-  Future<void> worker() async {
-    while (next < urls.length) {
-      final i = next++;
-      pieces[i] = await get(urls[i]);
-    }
-  }
-
-  await Future.wait([for (var w = 0; w < min(parallel, urls.length); w++) worker()]);
-  return [for (final p in pieces) ...p];
-}
-
-/// A playlist may not send JARX's server to this phone or the home network:
-/// its pieces must be http(s) on the playlist's own site (for YouTube,
-/// *.googlevideo.com), never a bare IP unless the playlist's is the same.
-bool hlsPieceAllowed(Uri piece, Uri playlist) {
-  if (piece.scheme != 'https' && piece.scheme != 'http') return false;
-  // ponytail: last two labels; "co.uk"-style sites would need a suffix list
-  String site(String host) {
-    var h = host.toLowerCase();
-    if (h.endsWith('.')) h = h.substring(0, h.length - 1);
-    if (InternetAddress.tryParse(h) != null) return h;
-    final p = h.split('.');
-    return p.length < 2 ? h : p.sublist(p.length - 2).join('.');
-  }
-
-  return piece.host.isNotEmpty && site(piece.host) == site(playlist.host);
-}
-
-/// GET [u] following at most 3 redirects, each checked like a piece.
-Future<HttpClientResponse> _getChecked(HttpClient client, Uri u, Uri playlist) async {
-  for (var hop = 0;; hop++) {
-    final req = await client.getUrl(u)..followRedirects = false;
-    final r = await req.close();
-    if (!r.isRedirect) return r;
-    await r.drain<void>();
-    final to = r.headers.value('location');
-    final next = to == null ? null : u.resolve(to);
-    if (hop == 3 || next == null || !hlsPieceAllowed(next, playlist)) {
-      throw HttpException('redirect not allowed', uri: next ?? u);
-    }
-    u = next;
-  }
 }
