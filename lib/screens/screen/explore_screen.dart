@@ -4,6 +4,8 @@ import 'package:Bloomee/screens/widgets/tip_overlay.dart';
 import 'package:Bloomee/core/constants/quips.dart';
 import 'package:Bloomee/blocs/internet_connectivity/cubit/connectivity_cubit.dart';
 import 'package:Bloomee/blocs/notification/notification_cubit.dart';
+import 'package:Bloomee/screens/widgets/boss_bell_glow.dart';
+import 'package:Bloomee/services/inbox/boss_inbox.dart';
 import 'package:Bloomee/blocs/settings_cubit/cubit/settings_cubit.dart';
 import 'package:Bloomee/core/di/service_locator.dart';
 import 'package:Bloomee/core/models/exported.dart';
@@ -48,6 +50,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _tryLoadHomeSections();
     _maybeAskLayout();
     // Then, while the Rewind tile shows, the songs' release years quietly.
+    BossInbox.start(); // messages from the owner, now and on every return
     RewindFlag.check().then((_) {
       if (RewindFlag.year.value case final y?) prefetchRewindYears(y);
     });
@@ -395,7 +398,11 @@ class NotificationIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Keyed so the compulsory-update tour can put its spotlight here.
-    return KeyedSubtree(
+    // A message from the owner: the bell glows yellow and shakes until opened.
+    return ValueListenableBuilder<bool>(
+      valueListenable: BossInbox.unseen,
+      builder: (context, boss, bell) => BossBellGlow(on: boss, child: bell!),
+      child: KeyedSubtree(
         key: updateBellKey,
         child: BlocBuilder<NotificationCubit, NotificationState>(
           builder: (context, state) {
@@ -458,7 +465,7 @@ class NotificationIcon extends StatelessWidget {
                   ),
                 ));
           },
-        ));
+        )));
   }
 }
 

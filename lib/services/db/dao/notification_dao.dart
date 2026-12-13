@@ -54,11 +54,12 @@ class NotificationDAO {
     await isarDB.writeTxn(() => isarDB.notificationsDBs.deleteAll(ids));
   }
 
-  Future<void> clearNotifications() async {
+  /// Removes every notice, or every one but those of type [keep].
+  Future<void> clearNotifications({String? keep}) async {
     final isarDB = await _db;
-    await isarDB.writeTxn(
-      () async => isarDB.notificationsDBs.where().deleteAll(),
-    );
+    await isarDB.writeTxn(() async => keep == null
+        ? isarDB.notificationsDBs.where().deleteAll()
+        : isarDB.notificationsDBs.filter().not().typeEqualTo(keep).deleteAll());
   }
 
   Future<Stream<void>> watchNotification() async {

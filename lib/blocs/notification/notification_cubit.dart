@@ -5,6 +5,7 @@ import 'package:Bloomee/core/models/app_notification.dart';
 import 'package:Bloomee/services/app_updater.dart';
 import 'package:Bloomee/services/bloomee_updater_tools.dart';
 import 'package:Bloomee/services/db/dao/notification_dao.dart';
+import 'package:Bloomee/services/inbox/boss_inbox.dart' show BossInbox, bossType;
 import 'package:Bloomee/services/db/global_db.dart' show NotificationsDB;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:equatable/equatable.dart';
@@ -87,13 +88,16 @@ class NotificationCubit extends Cubit<NotificationState> {
         )
         .toList(growable: false);
     emit(NotificationState(notifications: notifications));
+    BossInbox.refresh();
   }
 
-  void clearNotification() {
+  /// Leaving the bell clears it, but keeps the owner's messages (they go
+  /// only with the broom, [all]).
+  Future<void> clearNotification({bool all = false}) async {
     // ponytail: keeps every notice, not just the update, while one is
     // compulsory; the tour needs the update in the bell.
     if (UpdateGate.blocked) return;
-    _notificationDao.clearNotifications();
+    await _notificationDao.clearNotifications(keep: all ? null : bossType);
     log("Notification Cleared");
     getNotification();
   }

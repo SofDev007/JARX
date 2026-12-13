@@ -4,6 +4,8 @@ import 'dart:developer';
 
 import 'package:Bloomee/core/models/app_notification.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
+import 'package:Bloomee/screens/widgets/boss_bell_glow.dart' show bossYellow;
+import 'package:Bloomee/services/inbox/boss_inbox.dart' show bossType, bossTitle;
 import 'package:flutter/material.dart';
 import 'package:icons_plus/icons_plus.dart';
 
@@ -14,8 +16,40 @@ class NotificationTile extends StatelessWidget {
     required this.notification,
   });
 
+  /// "Message from Boss": the owner's personal message, in yellow, whole.
+  Widget _boss() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          decoration: BoxDecoration(
+            color: bossYellow.withValues(alpha: .07),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: bossYellow, width: 1.5),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(color: bossYellow, shape: BoxShape.circle),
+              child: const Icon(Icons.mark_email_unread_rounded, color: Color(0xFF2A1E00), size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text(bossTitle,
+                    style: TextStyle(color: bossYellow, fontSize: 16, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                SelectableText(notification.body,
+                    style: const TextStyle(color: Default_Theme.primaryColor1, fontSize: 15, height: 1.4)),
+              ]),
+            ),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    if (notification.type == bossType) return _boss();
     final tile = Padding(
       padding: const EdgeInsets.only(top: 5),
       child: ListTile(

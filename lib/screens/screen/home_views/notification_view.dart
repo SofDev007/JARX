@@ -1,4 +1,5 @@
 import 'package:Bloomee/blocs/notification/notification_cubit.dart';
+import 'package:Bloomee/services/inbox/boss_inbox.dart';
 import 'package:Bloomee/screens/widgets/sign_board_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
@@ -8,8 +9,19 @@ import 'package:icons_plus/icons_plus.dart';
 
 import 'notification_views/notification_tile.dart';
 
-class NotificationView extends StatelessWidget {
+class NotificationView extends StatefulWidget {
   const NotificationView({super.key});
+
+  @override
+  State<NotificationView> createState() => _NotificationViewState();
+}
+
+class _NotificationViewState extends State<NotificationView> {
+  @override
+  void initState() {
+    super.initState();
+    BossInbox.markSeen(); // the bell was opened: the glow stops
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +38,7 @@ class NotificationView extends StatelessWidget {
           actions: [
             IconButton(
               onPressed: () {
-                context.read<NotificationCubit>().clearNotification();
+                context.read<NotificationCubit>().clearNotification(all: true);
               },
               icon: const Icon(
                 MingCute.broom_fill,
