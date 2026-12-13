@@ -33,10 +33,10 @@ const tipTexts = <String, String>{
   'T11':
       'Saving mobile data? Set downloads to Wi-Fi only in Settings › Downloads.',
   // Search.
-  'V1': 'YouTube Video songs come with their music video. Play one and tap '
+  'V1': 'YouTube songs come with their music video. Play one and tap '
       'Play video in the player.',
   'T9':
-      'Searching YouTube Music. Switch to YouTube Video for songs with music videos.',
+      'Searching YouTube Music. Switch to YouTube for songs with music videos.',
   'A3': 'Swipe a song to queue it.',
   'T6': 'Tap ⋮ for more: play next, add to a playlist, download and more.',
   'T7': 'Queued songs play right after this one, in the order you added them.',

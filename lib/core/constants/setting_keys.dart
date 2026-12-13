@@ -138,6 +138,10 @@ class SettingKeys {
   /// Empty string = no plugin-based suggestions.
   static const String suggestionPluginId = "suggestionPluginId";
 
+  /// Set once 2.3.4+62 has moved the listener to YouTube Music suggestions,
+  /// so a later pick of another provider is left alone.
+  static const String suggestionYtMusicDefaulted = "suggestionYtMusicDefaulted";
+
   /// ISO 8601 UTC timestamp of the last repository sync cycle.
   static const String pluginRepositoryLastSync = "pluginRepositoryLastSync";
 

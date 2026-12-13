@@ -81,6 +81,8 @@ class YourCornerView extends StatelessWidget {
           final stats = month.stats;
           final artists = stats.topArtists(5);
           final songs = stats.topSongs(5);
+          // Comedy, vlogs, podcasts: never in the music above.
+          final videos = stats.topVideos(5);
           final silly = sillyComparison(stats.totalMs ~/ 60000, now.day);
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 140),
@@ -155,6 +157,18 @@ class YourCornerView extends StatelessWidget {
                       title: s.title,
                       subtitle: s.artist,
                       trailing: '${s.plays} ${s.plays == 1 ? 'play' : 'plays'}',
+                    ),
+                ]),
+              ],
+              if (videos.isNotEmpty) ...[
+                _title('Top watched videos this month'),
+                _Card(children: [
+                  for (final (i, v) in videos.indexed)
+                    _Row(
+                      rank: i + 1,
+                      title: v.title,
+                      subtitle: v.artist,
+                      trailing: minutesText(v.ms),
                     ),
                 ]),
               ],

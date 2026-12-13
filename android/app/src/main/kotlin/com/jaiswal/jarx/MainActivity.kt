@@ -13,6 +13,22 @@ import io.flutter.plugin.common.MethodChannel
 // engine, so the UI and background playback stay one app.
 class MainActivity : AudioServiceActivity() {
     private var visualizer: Visualizer? = null
+    private var appChannel: MethodChannel? = null
+    private var linkTaken = false
+
+    /** A Jam link (https://…/j/CODE or jarx://jam/CODE) or a song gift's
+     *  (https://…/g/ID or jarx://gift/ID), or null. */
+    private fun jamLinkOf(intent: Intent?): String? {
+        val link = intent?.data?.toString() ?: return null
+        return if ("/j/" in link || link.startsWith("jarx://jam/") ||
+            "/g/" in link || link.startsWith("jarx://gift/")) link else null
+    }
+
+    // A Jam link opened while JARX is already running.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        jamLinkOf(intent)?.let { appChannel?.invokeMethod("link", it) }
+    }
 
     // Offers JARX's audio session to equalizer apps, takes it back, or opens
     // the installed equalizer's panel. PlayerEngine decides when.
@@ -21,7 +37,23 @@ class MainActivity : AudioServiceActivity() {
         // Restarts the app process: the only way to reopen a database left
         // locked by an earlier engine in this process (see AppRestart in Dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jarx/app")
+            .also { appChannel = it }
             .setMethodCallHandler { call, result ->
+                // Jam: the link JARX was opened with (once), and Google's
+                // code scanner for a friend's Jam code.
+                if (call.method == "takeLink") {
+                    val link = if (linkTaken) null else jamLinkOf(intent)
+                    linkTaken = true
+                    return@setMethodCallHandler result.success(link)
+                }
+                if (call.method == "scanQr") {
+                    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this)
+                        .startScan()
+                        .addOnSuccessListener { result.success(it.rawValue) }
+                        .addOnCanceledListener { result.success(null) }
+                        .addOnFailureListener { result.error("scan", it.message, null) }
+                    return@setMethodCallHandler
+                }
                 // In-app updater: hand a downloaded JARX APK to Android's
                 // installer (Android asks the user to allow it once).
                 if (call.method == "installApk") {
@@ -38,6 +70,17 @@ class MainActivity : AudioServiceActivity() {
                     val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                     if (call.argument<Boolean>("on") == true) window.addFlags(flag)
                     else window.clearFlags(flag)
+                    return@setMethodCallHandler result.success(null)
+                }
+                // Birthday wish at 00:00 (BirthdayAlarm); month 0 cancels it.
+                if (call.method == "birthday") {
+                    BirthdayAlarm.set(applicationContext, call.argument<Int>("month") ?: 0,
+                        call.argument<Int>("day") ?: 0, call.argument<String>("title") ?: "",
+                        call.argument<String>("text") ?: "")
+                    return@setMethodCallHandler result.success(null)
+                }
+                if (call.method == "birthdayTest") {
+                    BirthdayAlarm.test(applicationContext, call.argument<Int>("seconds") ?: 60)
                     return@setMethodCallHandler result.success(null)
                 }
                 // Player's device bar: where the sound goes now.
@@ -134,6 +177,36 @@ class MainActivity : AudioServiceActivity() {
                 }
 
                 override fun onCancel(args: Any?) = releaseVisualizer()
+            })
+        // Christmas: a shake of the phone (more snow). Listens to the
+        // accelerometer only while Dart listens (snow on screen, app open).
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "jarx/shake")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var listener: android.hardware.SensorEventListener? = null
+                private val sm get() = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
+
+                override fun onListen(args: Any?, events: EventChannel.EventSink) {
+                    val sensor = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+                    var last = 0L
+                    listener = object : android.hardware.SensorEventListener {
+                        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                            val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])
+                            val g = Math.sqrt((x * x + y * y + z * z).toDouble()) / 9.81
+                            val now = System.currentTimeMillis()
+                            if (g > 2.3 && now - last > 700) {
+                                last = now
+                                events.success(g)
+                            }
+                        }
+                        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+                    }
+                    sm.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+                }
+
+                override fun onCancel(args: Any?) {
+                    listener?.let { sm.unregisterListener(it) }
+                    listener = null
+                }
             })
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jarx/audio_effects")
             .setMethodCallHandler { call, result ->

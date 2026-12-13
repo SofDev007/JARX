@@ -30,7 +30,7 @@ const howTos = <String, HowTo>{
       clip: 'assets/faq/faq06_spotify_import.mp4'),
   'video': HowTo(
       'video',
-      'Search the song, pick YouTube Video above the results, play it and tap '
+      'Search the song, pick YouTube above the results, play it and tap '
           'Play video in the player. Or just tell me: "play the video of '
           'Kesariya".',
       clip: 'assets/faq/faq18_music_video.mp4'),
@@ -66,6 +66,15 @@ const howTos = <String, HowTo>{
           'song: tap ⏮, ⏯ or ⏭, drag the bar to seek, or slide its volume. '
           'Tap Control ▸ and everything you play plays on that phone; Move '
           'music here brings its song to this phone.'),
+  'jam': HowTo(
+      'jam',
+      'Start a Jam and listen together: open the player, tap the bar at the '
+          'bottom, then Start a Jam › Jam. Send your friends the link (Copy '
+          'or Send next to it) or let them scan the QR. To join: type the code in '
+          '"Have a code?" (same place) or tap the camera; you let them in when '
+          'they ask. Everyone hears the same '
+          'song, and anyone can play, pause or skip. Tap "JAM · 2 listening" '
+          'at the top of the player to leave.'),
   'report': HowTo(
       'report',
       'Open Settings › Report a problem, write what went wrong and tap Send. '
@@ -80,6 +89,7 @@ final _asks = RegExp(
 
 // Checked in order: the first topic that matches wins.
 final _topics = <(String, RegExp)>[
+  ('jam', RegExp(r"\bjam\b|listen together|sath(h)? (me |mein )?sun|saath (me |mein )?sun|with (my )?friends?|dost(on)? ke (sath|saath)|\bqr\b|\bscan\b")),
   ('game', RegExp(r'\b(game|games|khel|khelna|khelu|khelun|jarvix hop|floppy|flappy|arcade|high ?score|best score)\b')),
   ('remote', RegExp(r"(other|another|dusre|doosre|dusra|second|sister'?s?|bhai ke|didi ke) phone|\bremote\b|control .*(phone|music|gaana|gana)")),
   ('report', RegExp(r'\b(report|bug|complain|complaint|shikayat|feedback)\b|not working|kaam nahi|problem')),

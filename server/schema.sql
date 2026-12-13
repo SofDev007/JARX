@@ -8,8 +8,10 @@ CREATE TABLE IF NOT EXISTS users (
   first_seen INTEGER NOT NULL,            -- ms since epoch
   last_seen INTEGER NOT NULL,
   app_version TEXT,
-  status TEXT NOT NULL DEFAULT 'active',  -- active | banned
-  ban_reason TEXT
+  status TEXT NOT NULL DEFAULT 'active',  -- active | pending | banned
+  ban_reason TEXT,
+  status_at INTEGER,                      -- when it became pending/banned (admin "All" hides them 3 days later)
+  birthday TEXT                           -- 'YYYY-MM-DD' (the app wishes them on the day); live DB: migrations/0004
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -69,3 +71,48 @@ CREATE TABLE IF NOT EXISTS problem_reports (
   app TEXT,
   device TEXT
 );
+
+-- App switches the owner flips on /admin (e.g. rewind = off|me|everyone),
+-- and when each playback alarm was last sent (alert:<source> = ms).
+CREATE TABLE IF NOT EXISTS app_flags (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Hourly playback totals from phones (src/health.js): no song names.
+CREATE TABLE IF NOT EXISTS play_health (
+  hour INTEGER NOT NULL,
+  user_id TEXT NOT NULL,
+  device TEXT NOT NULL DEFAULT '',        -- the phone's name ('' = sent before 2.4.5)
+  source TEXT NOT NULL,
+  version TEXT NOT NULL,
+  app TEXT,
+  played INTEGER NOT NULL DEFAULT 0,
+  failed INTEGER NOT NULL DEFAULT 0,
+  kinds TEXT,
+  PRIMARY KEY (hour, user_id, device, source, version)
+);
+CREATE INDEX IF NOT EXISTS play_health_hour ON play_health (hour);
+
+-- Song gifts (Christmas, 2.3.4+62): <server>/g/<id> links; kept 60 days.
+CREATE TABLE IF NOT EXISTS gifts (
+  id TEXT PRIMARY KEY,
+  from_user TEXT NOT NULL,
+  from_name TEXT,
+  track TEXT NOT NULL,
+  note TEXT,
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gifts_from ON gifts (from_user, created);
+
+-- The owner's personal messages (admin › Messages); the app shows them in
+-- its bell as "Message from Boss".
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  delivered_at INTEGER,
+  seen_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS messages_user ON messages (user_id, delivered_at);

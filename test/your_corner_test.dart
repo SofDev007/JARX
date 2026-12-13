@@ -59,7 +59,18 @@ void main() {
     final all = {for (var d = 0; d < 20; d++) sillyComparison(390, d)!};
     expect(all, contains("That's 2 Titanic movies, back to back."));
     expect(all.any((t) => t.contains('Mahabharat')), isFalse);
-    expect(sillyComparison(5, 4), 'That’s 2.5 packets of 2-minute Maggi.');
+    // Whole numbers only: 2.5 Maggi packets → 3, 664 min never a decimal.
+    expect(sillyComparison(5, 0), 'That’s 3 packets of 2-minute Maggi.');
+    final at664 = {for (var d = 0; d < 40; d++) sillyComparison(664, d)!};
+    expect(at664.any((t) => RegExp(r'\d\.\d').hasMatch(t)), isFalse);
+    expect(at664, contains('Enough to watch Lagaan 3 times, back to back.'));
+    expect(at664, contains('You could sit 4 board exam papers, 3 hours each. '
+        'Without the stress.'));
+    expect(at664.any((t) => t.contains('kettle')), isFalse);
+    expect(at664, hasLength(18));
+    expect(at664, contains('Longer than 1 full one-day match.'));
+    expect(sillyComparison(195, 0), "That's 1 Titanic movie, back to back.");
+    expect(sillyComparison(204, 1), 'Enough to watch Sholay once.');
     expect(minutesText(65 * 60000), '1 h 05 min');
     expect(minutesText(42 * 60000), '42 min');
   });

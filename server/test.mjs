@@ -66,6 +66,20 @@ assert.equal(s.body.user.admin, false);
 const me = await call('GET', '/me', { token: s.body.token });
 assert.equal(me.body.user.name, 'Sis');
 
+// Birthday: a real day only; null removes it; it comes back with /me.
+assert.equal(me.body.user.birthday, '', 'no birthday yet');
+for (const bad of ['2001-02-29', '2001-13-01', '1899-12-31', '3000-01-01', '1-1-2001', 20010101, '2001-01-01x']) {
+  assert.equal((await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: bad } })).status, 400, `refused ${bad}`);
+}
+assert.equal((await call('PUT', '/me/birthday', { token: s.body.token, body: {} })).status, 400, 'no birthday field');
+const bday = await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: '2004-02-29' } });
+assert.equal(bday.status, 200);
+assert.equal(bday.body.user.birthday, '2004-02-29');
+assert.equal((await call('GET', '/me', { token: s.body.token })).body.user.birthday, '2004-02-29', 'kept');
+await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: null } });
+assert.equal((await call('GET', '/me', { token: s.body.token })).body.user.birthday, '', 'removed');
+await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: '2003-08-15' } });
+
 // Sync: newest wins, a phone clock in the future is clamped.
 const t = s.body.token;
 await call('PUT', '/sync', { token: t, body: { library: { data: { playlists: ['A'] }, updatedAt: 100 } } });
@@ -222,6 +236,13 @@ assert.equal(raw.headers.get('x-frame-options'), 'DENY');
 assert.match(raw.headers.get('content-security-policy'), /frame-ancestors 'none'/);
 assert.equal(raw.headers.get('x-content-type-options'), 'nosniff');
 assert.equal((await call('GET', '/nope', { token: o.body.token })).status, 404);
+// The laptop sign-in page: Google's button, and it only ever hands the token
+// to a loopback address.
+const desk = await call('GET', '/signin/desktop');
+assert.equal(desk.status, 200);
+assert.match(desk.body, /data-client_id="cid"/);
+assert.match(desk.body, /'http:\/\/127\.0\.0\.1:' \+ port/);
+assert.doesNotMatch(desk.body, /localhost|location\.href = q\.get/);
 
 // ---- JARX AI ----
 // A fake Workers AI (no Groq/OpenRouter keys: it is the only provider).
@@ -239,7 +260,10 @@ assert.deepEqual(c1.body.mix.moods, ['dance'], 'unknown moods dropped');
 assert.deepEqual(c1.body.mix.songs, [{ title: 'Brown Munde', artist: 'AP Dhillon' }], 'empty songs dropped');
 const sys = aiCalls[0].messages[0].content;
 assert.match(sys, /Excuses — AP Dhillon/, 'playlists reach the AI');
-assert.match(sys, /Download one song: tap ⋮ next to the song, then Download/, 'the JARX guide reaches the AI');
+assert.doesNotMatch(sys, /Download one song: tap ⋮/, 'no JARX guide for a music ask (62: smaller asks)');
+aiCalls = [];
+await say('how do i download a song?');
+assert.match(aiCalls[0].messages[0].content, /Download one song: tap ⋮ next to the song, then Download/, 'the JARX guide reaches the AI for a how-to');
 assert.match(sys, /You are Jarvix,/, 'named Jarvix');
 assert.match(sys, /likes Punjabi/, 'memory reaches the AI');
 assert.doesNotMatch(sys, /friend@x\.com|Friend/, 'name and email never sent');
@@ -252,10 +276,10 @@ assert.equal((await call('POST', '/ai/chat', { token: ft, body: { messages: [] }
 // Every provider down: 503, and it doesn't count.
 aiAnswer = () => 'not json';
 assert.equal((await say('hello')).status, 503);
-assert.equal(db.prepare("SELECT chats FROM ai_usage WHERE user_id = 'f1'").get().chats, 2, 'failed call refunded');
+assert.equal(db.prepare("SELECT chats FROM ai_usage WHERE user_id = 'f1'").get().chats, 3, 'failed call refunded');
 
 // Daily limit.
-env.AI_DAILY_LIMIT = '3';
+env.AI_DAILY_LIMIT = '4';
 aiAnswer = () => JSON.stringify({ reply: 'ok' });
 assert.equal((await say('one more')).status, 200);
 const lim = await say('and another');
@@ -289,6 +313,66 @@ assert.equal((await call('POST', '/ai/report', { token: p1, body: { reply: 'one 
 aiAnswer = () => JSON.stringify({ reply: 'Here it is', play: { title: 'Aadat', artist: 'Jal', video: true } });
 assert.equal((await say('show me the video of aadat')).body.play.video, true, 'video flag passes through');
 
+
+// 62: Jarvix actions: only known ones, values checked, at most 4.
+{
+  aiAnswer = () => JSON.stringify({ reply: 'Done, volume at 40.', actions: [
+    { do: 'volume', percent: 140 }, { do: 'deleteAll' }, { do: 'repeat', mode: 'forever' },
+    { do: 'sleep', minutes: '30' }, { do: 'open', screen: 'equalizer' }, { do: 'queue', title: ' Tum Hi Ho ', artist: 'Arijit', next: true },
+    { do: 'like' }] });
+  aiCalls = [];
+  await say('volume 40', {});
+  assert.doesNotMatch(aiCalls[0].messages[0].content, /"do":"volume"/, 'older apps are never offered actions');
+  aiCalls = [];
+  const act = await say('volume 40 and sleep in 30', { actions: true });
+  assert.match(aiCalls[0].messages[0].content, /"do":"volume"/, '62+ apps are');
+  assert.deepEqual(act.body.actions, [{ do: 'volume', percent: 100 }, { do: 'sleep', minutes: 30 },
+    { do: 'open', screen: 'equalizer' }, { do: 'queue', title: 'Tum Hi Ho', artist: 'Arijit', next: true }]);
+  aiAnswer = () => JSON.stringify({ reply: '', actions: [{ do: 'pause' }] });
+  const quiet = await say('shh');
+  assert.equal(quiet.status, 200, 'an answer that only acts is a real answer');
+  assert.equal(quiet.body.reply, 'Done. 👍');
+  const { intentOf, systemPrompt, cleanActions } = await import('./src/ai.js');
+  assert.deepEqual(intentOf('kuch romantic sunao'), { music: true, howTo: false });
+  assert.deepEqual(intentOf('how do I start a jam'), { music: false, howTo: true });
+  assert.deepEqual(intentOf('hi'), { music: false, howTo: false });
+  assert.deepEqual(cleanActions([{ do: 'addToPlaylist', playlist: '' }, { do: 'shuffle', on: 'yes' }]), [{ do: 'shuffle', on: false }]);
+  // A big library: "hi" now asks for far less than the old ~8k tokens.
+  const big = { playlists: Object.fromEntries(Array.from({ length: 15 }, (_, p) =>
+    ['List ' + p, Array.from({ length: 25 }, (_, i) => `Some Song Title ${i} - Arijit Singh, Pritam`)])),
+    recent: Array.from({ length: 20 }, (_, i) => `Song ${i} - Artist`), memory: ['likes old songs'] };
+  big.actions = true;
+  const hi = systemPrompt(big, intentOf('hi'));
+  const mix = systemPrompt(big, intentOf('play something romantic'));
+  assert.ok(hi.length / 4 < 3000, `chat prompt ~${Math.round(hi.length / 4)} tokens`);
+  assert.ok(mix.length / 4 < 4500, `mix prompt ~${Math.round(mix.length / 4)} tokens`);
+  assert.ok(!hi.includes('Bottom bar: Home'), 'no guide for chat');
+  console.log(`prompt sizes: chat ~${Math.round(hi.length / 4)}, mix ~${Math.round(mix.length / 4)} tokens`);
+}
+
+// 62: provider order. Plain chat → Groq's fast model first; a full model (429)
+// → the other Groq model, then Workers AI, OpenRouter last.
+{
+  const { complete } = await import('./src/ai.js');
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body);
+    seen.push(`${new URL(url).host} ${b.model}`);
+    if (b.model === 'openai/gpt-oss-20b') return new Response('rate limited', { status: 429 });
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'from ' + b.model }) } }] });
+  };
+  const e2 = { ...env, GROQ_KEY: 'k', OPENROUTER_KEY: 'k', GROQ_MODEL: 'openai/gpt-oss-120b', GROQ_FAST_MODEL: 'openai/gpt-oss-20b' };
+  const r = await complete(e2, [{ role: 'user', content: 'hi' }], 100, () => true, { big: false });
+  assert.equal(r.reply, 'from openai/gpt-oss-120b');
+  assert.deepEqual(seen, ['api.groq.com openai/gpt-oss-20b', 'api.groq.com openai/gpt-oss-120b']);
+  seen.length = 0;
+  globalThis.fetch = async (url, init) => { seen.push(new URL(url).host); return new Response('x', { status: 500 }); };
+  aiAnswer = () => JSON.stringify({ reply: 'from workers ai' });
+  assert.equal((await complete(e2, [{ role: 'user', content: 'hi' }], 100)).reply, 'from workers ai', 'Workers AI before OpenRouter');
+  assert.deepEqual(seen, ['api.groq.com', 'api.groq.com'], 'OpenRouter not needed');
+  globalThis.fetch = realFetch;
+}
 
 // Mood tags: asked once, then shared from the cache; unknown songs stored empty.
 aiCalls = [];
@@ -376,5 +460,240 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, "Didi's phone");
   await obj.webSocketMessage(a, JSON.stringify({ t: 'rename', id: 'idb2', name: '' }));
   assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, 'CPH2641', 'an empty name goes back to the model');
+}
+// Jam: the link page and Android's app-links file are public; creating and
+// joining need a sign-in.
+{
+  const page = await call('GET', '/j/k7q2px');
+  assert.equal(page.status, 200);
+  assert.match(page.body, /invited to a Jam/);
+  assert.match(page.body, /intent:\/\/jam\/K7Q2PX/);
+  assert.match((await call('GET', '/j/x')).body, /looks wrong/);
+  const links = await call('GET', '/.well-known/assetlinks.json');
+  assert.equal(links.body[0].target.package_name, 'com.jaiswal.jarx');
+  assert.equal((await call('POST', '/jam')).status, 401, 'signed out');
+  const inits = [];
+  env.JAM = { idFromName: (n) => 'jam:' + n,
+    get: (id) => ({ fetch: async (r) => { inits.push([id, r.url]); return new Response('ok'); } }) };
+  const made = (await call('POST', '/jam', { token: ra })).body;
+  assert.match(made.code, /^[A-Z2-9]{6}$/);
+  assert.equal(made.link, 'https://jarx.test/j/' + made.code);
+  assert.deepEqual(inits[0], ['jam:' + made.code, 'https://jam/init?host=r1&name=Rem']);
+  assert.equal((await call('GET', '/jam/' + made.code, { token: ra })).status, 426, 'websocket only');
+}
+
+// The Jam room: the host lets people in; everyone follows one shared state.
+{
+  const { JamRoom } = await import('./src/jam.js');
+  const socks = [], store = new Map();
+  const ctx = { acceptWebSocket: (ws, tags) => { ws.tags = tags; socks.push(ws); },
+    getWebSockets: (tag) => socks.filter((w) => w.readyState === 1 && (!tag || w.tags.includes(tag))),
+    storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); },
+      deleteAll: async () => store.clear() } };
+  const fakeWs = () => { let att; return { readyState: 1, got: [], send(m) { this.got.push(JSON.parse(m)); },
+    close() { this.readyState = 3; }, serializeAttachment: (a) => { att = structuredClone(a); },
+    deserializeAttachment: () => structuredClone(att) }; };
+  const room = new JamRoom(ctx);
+  assert.equal((await room.fetch(new Request('https://jam/x?id=a'))).status, 404, 'no Jam yet');
+  await room.fetch(new Request('https://jam/init?host=u1&name=Arnav', { method: 'POST' }));
+  const host = fakeWs(), guest = fakeWs();
+  await room.join(host, 'ida', 'u1', 'Arnav');
+  assert.equal(host.got[0].t, 'hello');
+  // Starting a Jam with the music paused keeps it paused.
+  const t = (id) => ({ id, title: id });
+  await room.webSocketMessage(host, JSON.stringify({ t: 'load', tracks: [t('a'), t('b'), t('c')], idx: 1, playing: false, pos: 5000 }));
+  assert.deepEqual([host.got.at(-1).state.playing, host.got.at(-1).state.pos], [false, 5000]);
+  // Didi waits at the door until the host lets her in.
+  await room.join(guest, 'idb', 'u2', 'Didi');
+  assert.deepEqual(guest.got[0], { t: 'waiting', id: 'idb', host: 'Arnav' });
+  assert.deepEqual(host.got.at(-1), { t: 'request', id: 'idb', name: 'Didi' });
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'pause' }));
+  assert.equal(guest.got.length, 1, 'waiting: no songs, no say');
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'approve', id: 'idb' }));
+  assert.equal(guest.got.length, 1, 'only the host lets people in');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'approve', id: 'idb' }));
+  const hello = guest.got.find((m) => m.t === 'hello');
+  assert.equal(hello.admitted, true);
+  assert.equal(hello.state.tracks[1].id, 'b', 'she gets the Jam as it is');
+  assert.deepEqual(host.got.at(-1).members.map((m) => [m.name, m.host]), [['Arnav', true], ['Didi', false]]);
+  // Anyone in can change it; the sender follows the room too.
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'load', tracks: [t('a'), t('b'), t('c')], idx: 2, title: 'Mix' }));
+  let s = host.got.at(-1);
+  assert.equal(s.did, 'load'); assert.equal(s.by, 'Didi');
+  assert.deepEqual([s.state.idx, s.state.playing, s.state.pos, s.state.title], [2, true, 0, 'Mix']);
+  assert.deepEqual(guest.got.at(-1).state, s.state);
+  await room.webSocketMessage(host, JSON.stringify({ t: 'pause' }));
+  assert.equal(guest.got.at(-1).state.playing, false);
+  await room.webSocketMessage(host, JSON.stringify({ t: 'seek', pos: 90000 }));
+  assert.equal(guest.got.at(-1).state.pos, 90000);
+  await room.webSocketMessage(host, JSON.stringify({ t: 'prev' }));
+  assert.deepEqual([guest.got.at(-1).state.idx, guest.got.at(-1).state.pos], [2, 0], 'previous after 3 s restarts the song');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'prev' }));
+  assert.equal(guest.got.at(-1).state.idx, 1, 'previous at the start goes back a song');
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'playNext', tracks: [t('x')] }));
+  const q = guest.got.at(-1).state.tracks;
+  assert.deepEqual(q.map((x) => x.id), ['a', 'b', 'x', 'c']);
+  assert.equal(q[2].by, 'Didi', 'the Jam Queue says who added it');
+  // Queued songs play right after the current one, first in first out
+  // (not at the end, after the suggestions).
+  await room.webSocketMessage(host, JSON.stringify({ t: 'add', tracks: [t('z')] }));
+  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'b', 'z', 'x', 'c']);
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'add', tracks: [t('y')] }));
+  assert.deepEqual(host.got.at(-1).state.tracks.map((x) => x.id), ['a', 'b', 'z', 'y', 'x', 'c']);
+  // The queue changes without touching the song playing.
+  await room.webSocketMessage(host, JSON.stringify({ t: 'queue', tracks: [t('b'), t('z'), t('x')], idx: 0 }));
+  s = guest.got.at(-1).state;
+  assert.deepEqual([s.tracks.map((x) => x.id), s.idx, s.playing], [['b', 'z', 'x'], 0, true]);
+  const count = guest.got.length;
+  await room.webSocketMessage(host, JSON.stringify({ t: 'queue', tracks: [t('z')], idx: 0 }));
+  assert.equal(guest.got.length, count, 'a queue that drops the song playing is ignored');
+  await room.webSocketMessage(guest, JSON.stringify({ t: 'next' }));
+  assert.equal(host.got.at(-1).state.idx, 1);
+  // Someone the host doesn't let in.
+  const stranger = fakeWs();
+  await room.join(stranger, 'idc', 'u3', 'Rahul');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'deny', id: 'idc' }));
+  assert.deepEqual([stranger.got.at(-1).t, stranger.readyState], ['denied', 3]);
+  // Didi comes back: let in before, not asked again.
+  guest.readyState = 3; room.webSocketClose(guest);
+  const again = fakeWs();
+  await room.join(again, 'idb2', 'u2', 'Didi');
+  assert.equal(again.got[0].t, 'hello');
+  await room.webSocketMessage(again, JSON.stringify({ t: 'end' }));
+  assert.equal(host.readyState, 1, 'only who started it ends the Jam');
+  await room.webSocketMessage(again, JSON.stringify({ t: 'leave' }));
+  assert.deepEqual(host.got.at(-1).members.map((m) => m.name), ['Arnav'], 'a guest leaves');
+  await room.webSocketMessage(host, JSON.stringify({ t: 'end' }));
+  assert.equal(host.got.at(-1).t, 'ended');
+  assert.equal(host.readyState, 3);
+  assert.equal(store.size, 0, 'an ended Jam is forgotten');
+}
+// 62: app switches (Rewind) and playback health.
+{
+  const owner = o.body.token;
+  const newPhone = async (id) => {
+    const tk = (await signIn({ sub: id, email: id + '@x.com', name: id }, 'Phone')).body.token;
+    await call('POST', '/admin/approve', { token: owner, body: { id } });
+    return tk;
+  };
+  const ft = await newPhone('h1'), p1 = await newPhone('h2');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' }, 'off by default');
+  assert.equal((await call('POST', '/admin/flag', { token: ft, body: { name: 'rewind', value: 'everyone' } })).status, 403);
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'nope' } })).status, 400);
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'me' } });
+  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' }, 'only me: the owner sees it');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' }, '...and nobody else');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'everyone' } });
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' });
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'everyone' } });
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: true, homeCardOrder: 'auto', rewindUntil: 'jan31' }, 'christmas switch');
+  assert.equal((await call('GET', '/admin/flags', { token: owner })).body.flags.rewind, 'everyone');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'homeCardOrder', value: 'christmas' } });
+  assert.equal((await call('GET', '/flags', { token: ft })).body.homeCardOrder, 'christmas', 'card order is sent as is');
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'homeCardOrder', value: 'me' } })).status, 400);
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'rewindUntil', value: 'feb28' } });
+  assert.equal((await call('GET', '/flags', { token: ft })).body.rewindUntil, 'feb28', 'Rewind end day is sent as is');
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'rewindUntil', value: 'mar1' } })).status, 400);
+
+  // Three phones, YouTube Music failing on all of them: one alarm.
+  const hour = Math.floor(Date.now() / 3600_000) * 3600_000;
+  const phones = [ft, p1, owner];
+  for (const tk of phones) {
+    const r = await call('POST', '/health', { token: tk, body: { hours: [{ hour, sources: [
+      { source: 'ytmusic', version: '7', played: 2, failed: 3, kinds: { http403: 3, junk: 'x' } },
+      { source: 'jiosaavn', version: '4', played: 9, failed: 0 },
+      { source: '', played: 5 }] }] } });
+    assert.equal(r.status, 200);
+  }
+  // Sent again: added up, not duplicated.
+  await call('POST', '/health', { token: ft, body: { hours: [{ hour, sources: [{ source: 'jiosaavn', version: '4', played: 1 }] }] } });
+  assert.equal(db.prepare("SELECT played FROM play_health WHERE user_id = 'h1' AND source = 'jiosaavn'").get().played, 10);
+  assert.equal((await call('POST', '/health', { token: ft, body: { nope: 1 } })).status, 400);
+  const hl = await call('GET', '/admin/health', { token: owner });
+  const yt = hl.body.day.find((r) => r.source === 'ytmusic');
+  assert.deepEqual([yt.played, yt.failed, yt.phones, yt.failingPhones], [6, 9, 3, 3]);
+  assert.deepEqual(hl.body.why.ytmusic, { http403: 9 }, 'error kinds, junk dropped');
+  assert.equal((await call('GET', '/admin/health', { token: ft })).status, 403);
+  // Health by phone: whose phone, which phone, what went wrong.
+  const mine = hl.body.byPhone.find((p) => p.user === 'h1' && p.source === 'ytmusic');
+  assert.deepEqual([mine.device, mine.played, mine.failed, mine.why.http403], ['Phone', 2, 3, 3]);
+  assert.equal(mine.email, 'h1@x.com');
+
+  // "Chosen people": only the ticked accounts (and the owner) get the switch.
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'chosen' } })).status, 400, 'chosen needs a list');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'chosen', users: ['h2', 'nobody', 7] } });
+  assert.equal((await call('GET', '/flags', { token: p1 })).body.christmas, true, 'ticked');
+  assert.equal((await call('GET', '/flags', { token: ft })).body.christmas, false, 'not ticked');
+  assert.equal((await call('GET', '/flags', { token: owner })).body.christmas, true, 'the owner sees it');
+  assert.deepEqual((await call('GET', '/admin/flags', { token: owner })).body.users.christmas, ['h2'], 'only real accounts kept');
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'everyone' } });
+
+  // Messages from the owner: delivered once, then seen.
+  assert.equal((await call('POST', '/admin/message', { token: ft, body: { id: 'h2', text: 'hi' } })).status, 403);
+  assert.equal((await call('POST', '/admin/message', { token: owner, body: { id: 'h2', text: '   ' } })).status, 400);
+  assert.equal((await call('POST', '/admin/message', { token: owner, body: { id: 'ghost', text: 'hi' } })).status, 404);
+  await call('POST', '/admin/message', { token: owner, body: { id: 'h2', text: 'Hello from boss ' + 'x'.repeat(600) } });
+  const inboxMsgs = (await call('GET', '/inbox', { token: p1 })).body.messages;
+  assert.equal(inboxMsgs.length, 1);
+  assert.equal(inboxMsgs[0].text.length, 500, 'cut to 500 characters');
+  assert.equal((await call('GET', '/inbox', { token: p1 })).body.messages.length, 0, 'delivered only once');
+  assert.equal((await call('GET', '/inbox', { token: ft })).body.messages.length, 0, 'not to anyone else');
+  await call('POST', '/inbox/seen', { token: ft, body: { ids: [inboxMsgs[0].id] } }); // someone else's: ignored
+  let msg = (await call('GET', '/admin/messages', { token: owner })).body.messages[0];
+  assert.ok(msg.delivered_at && !msg.seen_at);
+  await call('POST', '/inbox/seen', { token: p1, body: { ids: [inboxMsgs[0].id] } });
+  msg = (await call('GET', '/admin/messages', { token: owner })).body.messages[0];
+  assert.ok(msg.seen_at, 'seen');
+  assert.equal(msg.email, 'h2@x.com');
+
+  // Banned/waiting: the date it happened is kept (the admin page hides them from All after 3 days).
+  await call('POST', '/admin/ban', { token: owner, body: { id: 'h1', reason: 'test' } });
+  assert.ok(db.prepare("SELECT status_at FROM users WHERE id = 'h1'").get().status_at > Date.now() - 60_000);
+  await call('POST', '/admin/unban', { token: owner, body: { id: 'h1' } });
+
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { sent.push([String(url), JSON.parse(init.body)]); return Response.json({ ok: true }); };
+  env.TELEGRAM_BOT_TOKEN = 'T'; env.TELEGRAM_CHAT_ID = '42';
+  const health = await import('./src/health.js');
+  const bad = await health.hourly(env);
+  assert.deepEqual(bad.map((r) => r.source), ['ytmusic'], 'only the failing source');
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][0], /api\.telegram\.org\/botT\/sendMessage/);
+  assert.equal(sent[0][1].chat_id, '42');
+  assert.match(sent[0][1].text, /ytmusic .*60%.*3 phones/s);
+  await health.hourly(env);
+  assert.equal(sent.length, 1, 'no repeat alarm within 6 hours');
+  assert.equal((await call('POST', '/admin/test-alert', { token: owner })).status, 200);
+  assert.equal(sent.length, 2);
+  // Two phones only: no alarm.
+  assert.deepEqual(health.alarming([{ source: 's', played: 0, failed: 20, failingPhones: 2 }]), []);
+  globalThis.fetch = realFetch;
+  delete env.TELEGRAM_BOT_TOKEN; delete env.TELEGRAM_CHAT_ID;
+  assert.match((await call('GET', '/privacy')).body, /Playback health/);
+
+  // Song gifts: wrap, open with the link, limits, cleanup, page.
+  const song = { id: 'ytmusic:abc', title: 'Kesariya', artists: [{ id: 'a', name: 'Arijit Singh' }] };
+  assert.equal((await call('POST', '/gift', { body: { track: song } })).status, 401, 'signed out');
+  assert.equal((await call('POST', '/gift', { token: ft, body: { track: { title: 'x' } } })).status, 400);
+  const g = await call('POST', '/gift', { token: ft, body: { track: song, note: 'Merry Christmas! '.repeat(20) } });
+  assert.equal(g.status, 200);
+  assert.match(g.body.link, /^https:\/\/jarx\.test\/g\/[A-Za-z0-9]{10}$/);
+  const got = await call('GET', '/gift/' + g.body.id, { token: p1 });
+  assert.equal(got.body.track.title, 'Kesariya');
+  assert.equal(got.body.from, 'h1', 'first name of the sender');
+  assert.ok(got.body.note.length <= 140, 'note clipped');
+  assert.equal((await call('GET', '/gift/' + g.body.id)).status, 401, 'opening needs JARX');
+  assert.equal((await call('GET', '/gift/nope')).status, 401);
+  assert.equal((await call('GET', '/gift/AAAAAAAAAA', { token: p1 })).status, 404);
+  const page = await call('GET', '/g/' + g.body.id);
+  assert.match(page.body, /Unwrap in JARX/);
+  assert.match(page.body, new RegExp('intent://gift/' + g.body.id));
+  for (let i = 0; i < 19; i++) await call('POST', '/gift', { token: ft, body: { track: song } });
+  assert.equal((await call('POST', '/gift', { token: ft, body: { track: song } })).status, 429, '20 a day');
+  await env.DB.prepare('UPDATE gifts SET created = ?').bind(Date.now() - 61 * 86400000).run();
+  await (await import('./src/gifts.js')).cleanup(env);
+  assert.equal((await call('GET', '/gift/' + g.body.id, { token: p1 })).status, 404, 'gone after 60 days');
+  assert.match((await call('GET', '/privacy')).body, /Song gifts/);
 }
 console.log('all server checks passed');

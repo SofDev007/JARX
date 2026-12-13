@@ -80,13 +80,18 @@ class SmartTrackReplacementService {
 
   // ── Search ───────────────────────────────────────────────────────────────
 
+  /// [onlyPlugins]: search just the sources it accepts (all when null).
   Future<List<SmartTrackReplacementCandidate>> searchCandidates(
     Track originalTrack, {
     int limit = 8,
+    bool Function(String pluginId)? onlyPlugins,
   }) async {
     if (isLocalMediaId(originalTrack.id)) return const [];
 
-    final plugins = await _getLoadedResolverPlugins();
+    final plugins = [
+      for (final p in await _getLoadedResolverPlugins())
+        if (onlyPlugins == null || onlyPlugins(p.manifest.id)) p,
+    ];
     if (plugins.isEmpty) return const [];
 
     final pluginIds = plugins.map((p) => p.manifest.id).toList(growable: false);

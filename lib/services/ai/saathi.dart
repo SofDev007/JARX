@@ -15,6 +15,7 @@ import 'package:Bloomee/core/models/media_playlist_model.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/account/spaces.dart';
 import 'package:Bloomee/services/audio_service_initializer.dart';
+import 'package:Bloomee/services/birthday/birthday.dart';
 import 'package:Bloomee/services/db/dao/history_dao.dart';
 import 'package:Bloomee/services/db/dao/playlist_dao.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
@@ -26,9 +27,13 @@ import 'package:Bloomee/services/meta_resolver/cross_plugin_resolver.dart';
 import 'package:Bloomee/services/player/listening_time.dart';
 import 'package:Bloomee/services/player/related_songs_manager.dart';
 import 'package:Bloomee/services/player/video_streams.dart' show ytVideoPlugin;
+import 'package:Bloomee/services/plugin_cache_codec.dart'
+    show trackFromJson, trackToJson;
 import 'package:Bloomee/services/ai/how_to.dart';
+import 'package:Bloomee/services/ai/jarvix_actions.dart';
 import 'package:Bloomee/services/recommendations/recommendation_ranker.dart';
 import 'package:Bloomee/services/recommendations/song_card.dart';
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:Bloomee/src/rust/api/plugin/commands.dart'
     show ContentSearchFilter;
 import 'package:Bloomee/src/rust/api/plugin/models.dart';
@@ -139,20 +144,27 @@ class SaathiMix {
   final List<String> moods, fromPlaylists;
   final List<MixSong> songs;
 
-  /// Found on YT Music so far (kept in memory; found again after a
-  /// restart), and whether more are still being looked for.
+  /// Found on YT Music so far, and whether more are still being looked for.
+  /// Saved with the chat once found, so reopening Jarvix doesn't search
+  /// again (it did before 62: 12 searches per old mix, every time).
   List<Track>? tracks;
   bool finding = false;
   Future<List<Track>>? _finding;
+
+  /// Saved before 62 without its songs: found only when tapped.
+  bool waiting = false;
 
   Map<String, dynamic> toJson() => {
         'title': title,
         'moods': moods,
         'from': fromPlaylists,
         'songs': [for (final s in songs) s.toJson()],
+        if (tracks != null && !finding)
+          'tracks': [for (final t in tracks!) trackToJson(t)..remove('lyrics')],
       };
 
-  static SaathiMix fromJson(Map j) => SaathiMix(
+  /// [stored]: read from the saved chat (not a new answer from the AI).
+  static SaathiMix fromJson(Map j, {bool stored = false}) => SaathiMix(
         '${j['title'] ?? 'Your mix'}',
         [for (final m in j['moods'] as List? ?? const []) '$m'],
         [for (final p in j['from'] ?? j['fromPlaylists'] ?? const []) '$p'],
@@ -163,7 +175,14 @@ class SaathiMix {
                   ? MixSong.fromJson(s)
                   : MixSong('${s['title'] ?? ''}', '${s['artist'] ?? ''}')
         ],
-      );
+      )
+        ..tracks = j['tracks'] is List
+            ? [
+                for (final t in j['tracks'] as List)
+                  if (t is Map) trackFromJson(t.cast<String, dynamic>())
+              ]
+            : null
+        ..waiting = stored && j['tracks'] is! List;
 }
 
 class SaathiMsg {
@@ -204,7 +223,9 @@ class SaathiMsg {
   static SaathiMsg fromJson(Map j) => SaathiMsg(
         j['me'] == true,
         '${j['text'] ?? ''}',
-        mix: j['mix'] is Map ? SaathiMix.fromJson(j['mix'] as Map) : null,
+        mix: j['mix'] is Map
+            ? SaathiMix.fromJson(j['mix'] as Map, stored: true)
+            : null,
         helpline: j['help'] == true,
         local: j['local'] == true,
         reported: j['rep'] == true,
@@ -232,6 +253,9 @@ class SaathiState {
   bool left = false; // the blob's side
   String napDay = '';
   String limitDay = '';
+
+  /// The year Jarvix last wished the person a happy birthday.
+  int birthdayWished = 0;
   List<String> memory = [];
   List<SaathiMsg> chat = [];
 
@@ -243,6 +267,7 @@ class SaathiState {
         'left': left,
         'nap': napDay,
         'limit': limitDay,
+        if (birthdayWished > 0) 'bday': birthdayWished,
         'memory': memory,
         'chat': [for (final m in chat) m.toJson()],
       };
@@ -255,6 +280,7 @@ class SaathiState {
     ..left = j['left'] == true
     ..napDay = '${j['nap'] ?? ''}'
     ..limitDay = '${j['limit'] ?? ''}'
+    ..birthdayWished = (j['bday'] as num?)?.toInt() ?? 0
     ..memory = [for (final m in j['memory'] as List? ?? const []) '$m']
     ..chat = [
       for (final m in j['chat'] as List? ?? const [])
@@ -315,6 +341,7 @@ class Saathi {
   /// After switching accounts: read that account's Saathi.
   void forget() {
     _loaded = false;
+    _slowCtx = null;
     state = SaathiState();
   }
 
@@ -355,10 +382,29 @@ class Saathi {
   /// the chat is empty or quiet for 3 hours.
   bool get needsGreeting =>
       state.chat.isEmpty ||
+      _birthdayWishDue(DateTime.now()) ||
       DateTime.now().difference(state.chat.last.at) > const Duration(hours: 3);
 
+  /// On the birthday Jarvix wishes once, however recent the chat is.
+  bool _birthdayWishDue(DateTime now) =>
+      Birthday.isToday && state.birthdayWished != now.year;
+
   Future<void> greet({Track? playing, DateTime? now}) async {
-    state.chat.add(SaathiMsg(false, greeting(playing, now ?? DateTime.now()),
+    now ??= DateTime.now();
+    if (_birthdayWishDue(now)) {
+      state.birthdayWished = now.year;
+      state.chat.add(SaathiMsg(
+          false,
+          'Happy birthday, {name}! 🎂🎉 Today is all about you. Want me to '
+          'play something that makes you smile?',
+          local: true));
+      await save();
+      return;
+    }
+    state.chat.add(SaathiMsg(
+        false,
+        (RewindFlag.christmas.value ? festiveGreeting(now) : null) ??
+            greeting(playing, now),
         local: true));
     state.chat.add(SaathiMsg(
         false,
@@ -366,6 +412,26 @@ class Saathi {
         'the video too, tap 🎬 on any song.',
         local: true));
     await save();
+  }
+
+  /// Christmas (admin switch): the greeting for [now], or null outside the
+  /// season.
+  static String? festiveGreeting(DateTime now) {
+    if (now.month == 1 && now.day == 1) {
+      return 'Happy New Year, {name}! 🎉 First song of ${now.year}? Make it count.';
+    }
+    if (now.month != 12) return null;
+    if (now.day == 31) {
+      return "Last night of ${now.year}, {name}! 🎆 Want a party mix to see it out?";
+    }
+    if (now.day >= 24 && now.day <= 26) {
+      return 'Ho ho ho, {name}! 🎅 Merry Christmas! Want your Christmas Mix?';
+    }
+    if (now.day < 24) {
+      final d = 25 - now.day;
+      return 'Hey {name}! 🎄 Christmas is $d ${d == 1 ? 'day' : 'days'} away. Festive songs?';
+    }
+    return null;
   }
 
   static String greeting(Track? playing, DateTime now) {
@@ -412,6 +478,14 @@ class Saathi {
     await load();
     state.chat.add(SaathiMsg(true, text));
     await save();
+    final quick = quickCommand(text);
+    if (quick != null) {
+      state.chat.add(SaathiMsg(false,
+          await runAction(quick, mix: _lastMix) ?? doneLine(quick),
+          local: true));
+      await save();
+      return;
+    }
     final how = howToFor(text);
     if (how != null) {
       state.chat.add(SaathiMsg(false, how.steps, local: true, howTo: how.id));
@@ -466,18 +540,30 @@ class Saathi {
                 state.memory.sublist(state.memory.length - _keepMemory);
           }
         }
-        var reply = '${j['reply'] ?? ''}'.trim();
+        final reply = '${j['reply'] ?? ''}'.trim();
         final play = j['play'] is Map ? j['play'] as Map : null;
-        if (play != null) {
-          final said = await playSong(
-              '${play['title'] ?? ''}', '${play['artist'] ?? ''}',
-              video: play['video'] == true);
-          reply = reply.isEmpty ? said : '$reply\n$said';
+        // The reply shows at once; finding and starting the song follows
+        // (it took up to 25 s before the reply appeared).
+        if (play == null || (reply.isNotEmpty && reply != 'Playing it now. ▶')) {
+          state.chat.add(SaathiMsg(
+              false, reply.isEmpty ? 'Here you go, {name}. 🎧' : reply,
+              mix: mix,
+              helpline: j['helpline'] == true || soundsVeryLow(text)));
+          await save();
         }
-        state.chat.add(SaathiMsg(
-            false, reply.isEmpty ? 'Here you go, {name}. 🎧' : reply,
-            mix: mix, helpline: j['helpline'] == true || soundsVeryLow(text)));
         if (mix != null) unawaited(findSongs(mix));
+        if (play != null) {
+          state.chat.add(SaathiMsg(
+              false,
+              await playSong(
+                  '${play['title'] ?? ''}', '${play['artist'] ?? ''}',
+                  video: play['video'] == true),
+              local: true));
+        }
+        for (final a in actionsOf(j['actions'])) {
+          final note = await runAction(a, mix: _lastMix);
+          if (note != null) state.chat.add(SaathiMsg(false, note, local: true));
+        }
       } else if (error == 'ai_limit') {
         state.limitDay = indiaDay();
         state.chat.add(SaathiMsg(false, limitLine, local: true));
@@ -501,6 +587,10 @@ class Saathi {
     }
   }
 
+  /// The newest mix in the chat (for "save that as a playlist").
+  SaathiMix? get _lastMix =>
+      state.chat.reversed.where((m) => m.mix != null).firstOrNull?.mix;
+
   static const limitLine =
       "I've talked too much today. Throat's dry. 🥲 Back tomorrow, {name}. "
       'Your mixes keep playing till then. 🎶';
@@ -513,6 +603,8 @@ class Saathi {
     }
   }
 
+  ({DateTime at, Map<String, dynamic> ctx})? _slowCtx;
+
   /// What the AI is told: never the name, email or contacts.
   Future<Map<String, dynamic>> _context(Track? playing) async {
     String line(Track t) =>
@@ -523,7 +615,7 @@ class Saathi {
       return [for (var i = 0; i < n; i++) line(l[(i * step).floor()])];
     }
 
-    final ctx = <String, dynamic>{'memory': state.memory};
+    final ctx = <String, dynamic>{'memory': state.memory, 'actions': true};
     final now = DateTime.now();
     const days = [
       'Monday',
@@ -539,30 +631,46 @@ class Saathi {
     if (playing != null) ctx['playing'] = line(playing);
     try {
       final trackDao = TrackDAO(DBProvider.db);
+      ctx['recent'] = [
+        for (final t
+            in await HistoryDAO(DBProvider.db, trackDao).getHistory(limit: 15))
+          line(t)
+      ];
+      // Playlists, stats and taste change slowly and took a while to read
+      // on every message: read once per 5 minutes.
+      final cached = _slowCtx;
+      if (cached != null &&
+          now.difference(cached.at) < const Duration(minutes: 5)) {
+        ctx.addAll(cached.ctx);
+        return ctx;
+      }
       final results = await Future.wait<Object>([
         RelatedSongsManager.userPlaylists(trackDao),
         PlaylistDAO(DBProvider.db, trackDao)
             .loadPlaylist(PlaylistDAO.likedPlaylist)
             .then((p) => p.tracks),
-        HistoryDAO(DBProvider.db, trackDao).getHistory(limit: 20),
         ListeningTime.loadAllPhones(),
         RelatedSongsManager.tasteFromDevice(_ranker),
       ]);
       final playlists = results[0] as Map<String, List<Track>>;
       final liked = results[1] as List<Track>;
-      ctx['playlists'] = {
-        if (liked.isNotEmpty) 'Liked songs': sample(liked, 25),
-        for (final e in playlists.entries.take(14))
-          if (e.value.isNotEmpty) e.key: sample(e.value, 25),
-      };
-      ctx['recent'] = [for (final t in results[2] as List<Track>) line(t)];
-      final stats = results[3] as ListeningStats;
+      final stats = results[2] as ListeningStats;
       final month = stats.months[monthKey(now)] ?? stats;
-      ctx['topArtists'] = [for (final a in month.topArtists(10)) a.name];
-      ctx['languages'] = [
-        for (final l in (results[4] as UserTaste).languages)
-          if (l != SongLanguage.other) l.name
-      ];
+      final slow = <String, dynamic>{
+        // The server sends at most 10 lists × 12 songs on to the AI.
+        'playlists': {
+          if (liked.isNotEmpty) 'Liked songs': sample(liked, 12),
+          for (final e in playlists.entries.take(9))
+            if (e.value.isNotEmpty) e.key: sample(e.value, 12),
+        },
+        'topArtists': [for (final a in month.topArtists(10)) a.name],
+        'languages': [
+          for (final l in (results[3] as UserTaste).languages)
+            if (l != SongLanguage.other) l.name
+        ],
+      };
+      _slowCtx = (at: now, ctx: slow);
+      ctx.addAll(slow);
     } catch (e) {
       log('Saathi context: $e', name: 'Saathi');
     }
@@ -616,12 +724,14 @@ class Saathi {
       }
       mix.finding = false;
       publish();
+      if (mix.tracks!.isNotEmpty) unawaited(save()); // keep them
       return mix.tracks!;
     }();
   }
 
   /// Nothing was found (offline, plugins still loading): look again.
   void retryFind(SaathiMix mix) {
+    mix.waiting = false;
     mix.tracks = null;
     mix._finding = null;
     unawaited(findSongs(mix));
@@ -637,6 +747,12 @@ class Saathi {
         track.title, track.artists.isEmpty ? '' : track.artists.first.name);
     return await _quickFind(song, ytVideoPlugin) ??
         await _quickFind(song, ytVideoPlugin, filter: ContentSearchFilter.all);
+  }
+
+  /// [s] on YT Music (or the loaded music plugin), or null.
+  Future<Track?> findOne(MixSong s) async {
+    final where = await _musicPlugin();
+    return where == null ? null : _quickFind(s, where);
   }
 
   /// One search for "title artist" on [plugin]: the closest match among the
@@ -699,7 +815,7 @@ class Saathi {
         return "Couldn't find a video for \"$title\". Here's the song instead.\n"
             '${await playSong(title, artist)}';
       }
-      return 'The YouTube Video plugin is off, so here is the song.\n'
+      return 'The YouTube plugin is off, so here is the song.\n'
           '${await playSong(title, artist)}';
     }
     final wantArtist = _finder.normalized(artist);

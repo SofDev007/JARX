@@ -131,4 +131,17 @@ Check your download
     expect(shortNotes('Clearer notices.\n\nWhat\'s new\n- one\n\nCheck your download\n- SHA-256: x'),
         "Clearer notices.\n\nWhat's new\n- one");
   });
+
+  test('phones and laptop only see releases with their own file', () {
+    asset(String n) => {'name': n};
+    final phone = {'assets': [asset('jarx_android_v2.3.3+59_arm64-v8a.apk')]};
+    final laptop = {'assets': [asset('jarx_windows_v3.0.0+60_setup.exe')]};
+    final both = {'assets': [...phone['assets']!, ...laptop['assets']!]};
+    expect(forDevice(phone, 'android'), isTrue);
+    expect(forDevice(phone, 'windows'), isFalse);
+    expect(forDevice(laptop, 'android'), isFalse);
+    expect(forDevice(laptop, 'windows'), isTrue);
+    expect(forDevice(both, 'android') && forDevice(both, 'windows'), isTrue);
+    expect(forDevice({'tag_name': 'v1+1'}, 'android'), isFalse);
+  });
 }

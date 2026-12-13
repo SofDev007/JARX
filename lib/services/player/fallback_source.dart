@@ -22,12 +22,23 @@ class FallbackPick {
 
 /// Picks the best other-source copy of [track], or null.
 ///
-/// Never the same YouTube video under the other YouTube plugin (it breaks
-/// the same way). Ranked: shares an artist (keeps out random uploads that
-/// only copy the title), then same version words, then not YouTube.
+/// The other sources (JioSaavn) are searched first, on their own: YouTube
+/// copies break the same way when YouTube changes something, and searched
+/// together they could fill every slot and leave JioSaavn out. YouTube is
+/// searched only when nothing else has the song, never for the same video
+/// under the other YouTube plugin. Ranked: shares an artist (keeps out
+/// random uploads that only copy the title), then same version words.
 Future<FallbackPick?> pickFallback(
     SmartTrackReplacementService service, Track track) async {
-  const youtube = {pluginYtMusicId, pluginYtVideoId};
+  bool isYoutube(String pluginId) => _youtube.contains(pluginId);
+  return await _pick(service, track, (id) => !isYoutube(id)) ??
+      await _pick(service, track, isYoutube);
+}
+
+const _youtube = {pluginYtMusicId, pluginYtVideoId};
+
+Future<FallbackPick?> _pick(SmartTrackReplacementService service, Track track,
+    bool Function(String pluginId) onlyPlugins) async {
   final video = localIdOf(track.id);
   final wanted = versionWords(track.title);
   final artists = {for (final a in track.artists) a.name.toLowerCase()};
@@ -35,12 +46,11 @@ Future<FallbackPick?> pickFallback(
       t.artists.any((a) => artists.contains(a.name.toLowerCase()));
   bool sameVersion(Track t) => versionWords(t.title).containsAll(wanted);
   int rank(SmartTrackReplacementCandidate c) =>
-      (sharesArtist(c.track) ? 0 : 4) +
-      (sameVersion(c.track) ? 0 : 2) +
-      (youtube.contains(c.pluginId) ? 1 : 0);
+      (sharesArtist(c.track) ? 0 : 2) + (sameVersion(c.track) ? 0 : 1);
 
   final usable = [
-    for (final c in await service.searchCandidates(track))
+    for (final c
+        in await service.searchCandidates(track, onlyPlugins: onlyPlugins))
       if (c.confidence >= 0.45 && localIdOf(c.track.id) != video) c,
   ]..sort((a, b) => rank(a).compareTo(rank(b)));
   if (usable.isEmpty) return null;

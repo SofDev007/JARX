@@ -15,7 +15,9 @@ import 'package:Bloomee/plugins/utils/plugin_display_name.dart';
 import 'package:Bloomee/plugins/errors/plugin_exceptions.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/services/remote_control.dart';
+import 'package:Bloomee/services/jam.dart';
 import 'package:Bloomee/services/app_updater.dart';
+import 'package:Bloomee/services/player/play_health.dart';
 import 'package:Bloomee/services/player/song_cache.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
 import 'package:Bloomee/core/models/track_signal.dart';
@@ -405,6 +407,9 @@ class BloomeeMusicPlayer extends BaseAudioHandler
       if (track == null || isResolving.value) return;
       // A stream that breaks on its source: switch to another source at
       // once (spinner, not the error icon), once per track per session.
+      if (!isLocalMediaId(track.id) && !_isNetworkError(error)) {
+        PlayHealth.failed(track.id, 'stream broke: $error');
+      }
       if (!isLocalMediaId(track.id) &&
           !_isNetworkError(error) &&
           _swapTried.add(track.id)) {
@@ -504,7 +509,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> play() async {
     if (_isDisposed) return;
-    if (_remote) return RemoteControl.instance.sendCommand('play');
+    if (_away('play')) return;
     if (UpdateGate.blocked) return UpdateGate.playBlocked();
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
@@ -528,7 +533,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> pause() async {
     if (_isDisposed) return;
-    if (_remote) return RemoteControl.instance.sendCommand('pause');
+    if (_away('pause')) return;
     // Manual pause clears any pending auto-resume.
     _shouldResumeAfterInterruption = false;
     await engine.pause();
@@ -537,10 +542,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> seek(Duration position) async {
     if (_isDisposed) return;
-    if (_remote) {
-      return RemoteControl.instance
-          .sendCommand('seek', {'pos': position.inMilliseconds});
-    }
+    if (_away('seek', {'pos': position.inMilliseconds})) return;
     await engine.seek(position);
   }
 
@@ -614,11 +616,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   }) {
     if (_isDisposed) return Future.value();
     // Control mode: the other phone plays this queue, this one stays silent.
-    if (doPlay && _remote) {
-      RemoteControl.instance.sendQueue(_queueManager.tracks,
-          _queueManager.currentIndex, queueTitle.valueOrNull ?? '');
-      return Future.value();
-    }
+    if (doPlay && _awayQueue()) return Future.value();
     if (doPlay && UpdateGate.blocked) {
       UpdateGate.playBlocked();
       return Future.value();
@@ -690,8 +688,11 @@ class BloomeeMusicPlayer extends BaseAudioHandler
         await engine.stop(keepLoadingState: true);
         if (!alive()) return;
 
+        // Finding the song on another source searches every plugin first:
+        // more time than playing it straight.
+        final budget = Duration(seconds: _replaceOnRetry == track.id ? 30 : 15);
         _currentResolveOp = CancelableOperation.fromFuture(
-          _resolveWithFallback(track).timeout(const Duration(seconds: 15)),
+          _resolveWithFallback(track).timeout(budget),
         );
         final resolved = await _currentResolveOp!.valueOrCancellation();
         if (resolved == null || !alive()) return;
@@ -739,12 +740,17 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
       isResolving.add(false);
       _errorHandler.clearError();
+      // Played from its own source, streamed (not a download or the cache).
+      if (resolvedTrack.id == track.id && !isOffline.value) {
+        PlayHealth.played(track.id);
+      }
       _preResolveNextTrack();
       _checkRelatedSongs();
       complete();
     } on TimeoutException catch (e) {
       isResolving.add(false);
       if (!alive()) return;
+      if (!isLocalMediaId(track.id)) PlayHealth.failed(track.id, e);
       _errorHandler.handleError(
           PlayerErrorType.networkDropped, 'Network timeout', track, e);
       complete();
@@ -781,6 +787,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     try {
       return (track, await _resolver.resolve(track));
     } catch (e) {
+      if (!_isNetworkError(e)) PlayHealth.failed(track.id, e);
       final replacement = await _tryAutoReplace(track, e);
       if (replacement == null) rethrow;
       return (replacement, await _resolver.resolve(replacement));
@@ -1072,7 +1079,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
   @override
   Future<void> skipToNext() async {
-    if (_remote) return RemoteControl.instance.sendCommand('next');
+    if (_away('next')) return;
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
     final skipped = _queueManager.currentTrack;
@@ -1113,7 +1120,7 @@ class BloomeeMusicPlayer extends BaseAudioHandler
 
   @override
   Future<void> skipToPrevious() async {
-    if (_remote) return RemoteControl.instance.sendCommand('prev');
+    if (_away('prev')) return;
     _errorHandler.resetCircuitBreaker();
     _shouldResumeAfterInterruption = false;
     await _internalSkipToPrevious();
@@ -1245,9 +1252,9 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   @override
   Future<void> addQueueItem(MediaItem mi) => addQueueTrack(mediaItemToTrack(mi));
 
-  Future<void> addQueueTrack(Track track) async => _remote
-      ? RemoteControl.instance.sendTracks('add', [track])
-      : _queueManager.addTrack(track);
+  Future<void> addQueueTrack(Track track) async {
+    if (!_awayTracks('add', [track])) _queueManager.addTrack(track);
+  }
 
   @override
   Future<void> addQueueItems(List<MediaItem> items,
@@ -1255,10 +1262,11 @@ class BloomeeMusicPlayer extends BaseAudioHandler
       addQueueTracks(items.map(mediaItemToTrack).toList(), atLast: atLast);
 
   Future<void> addQueueTracks(List<Track> tracks,
-          {bool atLast = false}) async =>
-      _remote
-          ? RemoteControl.instance.sendTracks('add', tracks)
-          : _queueManager.addTracks(tracks, atLast: atLast);
+      {bool atLast = false}) async {
+    if (!_awayTracks('add', tracks)) {
+      _queueManager.addTracks(tracks, atLast: atLast);
+    }
+  }
 
   /// [title] is shown as "Enjoying From …"; without one (search, a single
   /// song) it's the source of the first track ("YouTube Music", "JioSaavn").
@@ -1277,9 +1285,9 @@ class BloomeeMusicPlayer extends BaseAudioHandler
   Future<void> addPlayNextItem(MediaItem item) =>
       addPlayNextTrack(mediaItemToTrack(item));
 
-  Future<void> addPlayNextTrack(Track track) async => _remote
-      ? RemoteControl.instance.sendTracks('playNext', [track])
-      : _queueManager.addPlayNext(track);
+  Future<void> addPlayNextTrack(Track track) async {
+    if (!_awayTracks('playNext', [track])) _queueManager.addPlayNext(track);
+  }
 
   /// Plays [tracks] from [idx], starting at [position] ("Move music here").
   Future<void> playTracksAt(List<Track> tracks, int idx,
@@ -1291,8 +1299,35 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     }
   }
 
-  /// Control mode (RemoteControl): another phone plays, this one sends.
-  bool get _remote => RemoteControl.instance.controlling != null;
+  /// Control mode (RemoteControl: another phone plays, this one sends) or a
+  /// Jam (the room decides, every phone follows it): the action goes there
+  /// instead of being done here. True when it went.
+  bool _away(String cmd, [Map<String, Object?> args = const {}]) {
+    if (RemoteControl.instance.controlling != null) {
+      RemoteControl.instance.sendCommand(cmd, args);
+      return true;
+    }
+    return JamSession.instance.send(cmd, args);
+  }
+
+  bool _awayQueue() {
+    final title = queueTitle.valueOrNull ?? '';
+    if (RemoteControl.instance.controlling != null) {
+      RemoteControl.instance
+          .sendQueue(_queueManager.tracks, _queueManager.currentIndex, title);
+      return true;
+    }
+    return JamSession.instance
+        .sendQueue(_queueManager.tracks, _queueManager.currentIndex, title);
+  }
+
+  bool _awayTracks(String cmd, List<Track> tracks) {
+    if (RemoteControl.instance.controlling != null) {
+      RemoteControl.instance.sendTracks(cmd, tracks);
+      return true;
+    }
+    return JamSession.instance.sendTracks(cmd, tracks);
+  }
 
   @override
   Future<void> insertQueueItem(int index, MediaItem mi) async =>
@@ -1307,13 +1342,22 @@ class BloomeeMusicPlayer extends BaseAudioHandler
     final wasPlaying = index == _queueManager.currentIndex;
     final wasLast = index == _queueManager.length - 1;
     _queueManager.removeTrackAt(index);
-    if (!wasPlaying) return;
+    if (!wasPlaying) {
+      // In a Jam: the Jam Queue changes for everyone.
+      JamSession.instance
+          .syncQueue(_queueManager.tracks, _queueManager.currentIndex);
+      return;
+    }
     if (wasLast || _queueManager.length == 0) return stop();
     await skipToQueueItem(_queueManager.currentIndex);
   }
 
-  Future<void> moveQueueItem(int oldIndex, int newIndex) async =>
-      _queueManager.moveTrack(oldIndex, newIndex);
+  Future<void> moveQueueItem(int oldIndex, int newIndex) async {
+    _queueManager.moveTrack(oldIndex, newIndex);
+    // In a Jam: the Jam Queue changes for everyone.
+    JamSession.instance
+        .syncQueue(_queueManager.tracks, _queueManager.currentIndex);
+  }
 
   void clearQueue() {
     _clearPreloadedMarker();

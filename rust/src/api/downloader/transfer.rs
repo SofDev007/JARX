@@ -81,6 +81,19 @@ pub fn download_task_blocking(
         ));
     }
 
+    if stream.format == "hls" {
+        let downloaded = match download_hls_blocking(task, stream, http_client, &temp_path, &extra_headers, &mut on_progress)? {
+            HlsOutcome::Done(n) => n,
+            HlsOutcome::Stopped(outcome) => {
+                if matches!(outcome, TransferOutcome::Cancelled) {
+                    remove_file_if_exists(&target_path);
+                }
+                return Ok(outcome);
+            }
+        };
+        return finish_download(task, &temp_path, stream, http_client, downloaded, None, on_progress);
+    }
+
     // Determine how many bytes we already have in the .part file.
     let existing_size = File::open(&temp_path)
         .ok()
@@ -213,9 +226,23 @@ pub fn download_task_blocking(
     output.flush().map_err(|e| format!("Flush error: {e}"))?;
     drop(output);
 
+    finish_download(task, &temp_path, stream, http_client, downloaded, total_bytes, on_progress)
+}
+
+/// Renames the finished .part file to its final name (by detected format)
+/// and writes the song's tags.
+fn finish_download(
+    task: &Arc<Mutex<ManagedTask>>,
+    temp_path: &str,
+    stream: &StreamSource,
+    http_client: &Client,
+    downloaded: u64,
+    total_bytes: Option<u64>,
+    mut on_progress: impl FnMut(ProgressUpdate),
+) -> Result<TransferOutcome, String> {
     // ── Rename .part → final file using detected container format ────────────
 
-    let (final_target_path, path_warning) = finalize_output_path(task, &temp_path, stream)
+    let (final_target_path, path_warning) = finalize_output_path(task, temp_path, stream)
         .map_err(|e| format!("Failed to finalize download output path: {e}"))?;
 
     on_progress(ProgressUpdate {
@@ -252,6 +279,170 @@ pub fn download_task_blocking(
     });
 
     Ok(TransferOutcome::Completed)
+}
+
+enum HlsOutcome {
+    Done(u64),
+    Stopped(TransferOutcome),
+}
+
+/// Downloads an audio-only HLS playlist (YouTube since Dec 2026: ID3-tagged
+/// ADTS AAC pieces) into `temp_path` as one .aac file.
+///
+/// ponytail: no resume; a paused or failed HLS download starts over (a song
+/// is a few MB). Track finished pieces in the task if that ever matters.
+fn download_hls_blocking(
+    task: &Arc<Mutex<ManagedTask>>,
+    stream: &StreamSource,
+    client: &Client,
+    temp_path: &str,
+    headers: &Option<Vec<(String, String)>>,
+    on_progress: &mut impl FnMut(ProgressUpdate),
+) -> Result<HlsOutcome, String> {
+    let get = |url: &str| -> Result<Vec<u8>, String> {
+        let mut req = client.get(url);
+        for (k, v) in headers.iter().flatten() {
+            req = req.header(k, v);
+        }
+        let res = req.send().map_err(|e| format!("Request failed: {e}"))?;
+        if !res.status().is_success() {
+            return Err(format!("Server responded with {}", res.status()));
+        }
+        res.bytes().map(|b| b.to_vec()).map_err(|e| format!("Read error: {e}"))
+    };
+
+    let playlist = String::from_utf8_lossy(&get(&stream.url)?).into_owned();
+    let pieces = hls_piece_urls(&stream.url, &playlist)?;
+
+    if let Some(dir) = Path::new(temp_path).parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(temp_path)
+        .map_err(|e| format!("Failed to open part file: {e}"))?;
+    let mut output = BufWriter::with_capacity(FILE_WRITE_BUFFER_SIZE, file);
+    let mut downloaded = 0u64;
+
+    for (i, url) in pieces.iter().enumerate() {
+        let (pause, cancel) = task
+            .lock()
+            .map(|g| {
+                (
+                    g.pause_requested.load(Ordering::Acquire),
+                    g.cancel_requested.load(Ordering::Acquire),
+                )
+            })
+            .unwrap_or((false, false));
+        if cancel || pause {
+            drop(output);
+            let _ = fs::remove_file(temp_path);
+            if pause {
+                on_progress(ProgressUpdate {
+                    state: DownloadTaskState::Paused,
+                    bytes_downloaded: 0,
+                    total_bytes: None,
+                    message: "Paused".to_string(),
+                    warning: None,
+                });
+                return Ok(HlsOutcome::Stopped(TransferOutcome::Paused));
+            }
+            return Ok(HlsOutcome::Stopped(TransferOutcome::Cancelled));
+        }
+
+        let piece = get(url)?;
+        let audio = strip_id3(&piece);
+        output.write_all(audio).map_err(|e| format!("Write error: {e}"))?;
+        downloaded += audio.len() as u64;
+        // The size so far, spread over every piece: close enough for a bar.
+        let estimate = downloaded * pieces.len() as u64 / (i as u64 + 1);
+        on_progress(ProgressUpdate {
+            state: DownloadTaskState::Downloading,
+            bytes_downloaded: downloaded,
+            total_bytes: Some(estimate),
+            message: "Downloading".to_string(),
+            warning: None,
+        });
+    }
+
+    output.flush().map_err(|e| format!("Flush error: {e}"))?;
+    Ok(HlsOutcome::Done(downloaded))
+}
+
+/// The piece links of an HLS media playlist, in order (relative links
+/// resolved against the playlist's own). An init piece (#EXT-X-MAP) comes
+/// first. Errors when it has none (a master playlist, or not HLS at all).
+fn hls_piece_urls(playlist_url: &str, playlist: &str) -> Result<Vec<String>, String> {
+    let base = url::Url::parse(playlist_url).map_err(|e| format!("Bad playlist link: {e}"))?;
+    let join = |s: &str| base.join(s.trim()).map(|u| u.to_string());
+    let mut urls = Vec::new();
+    for line in playlist.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
+            if let Some(uri) = rest.split("URI=\"").nth(1).and_then(|r| r.split('"').next()) {
+                urls.push(join(uri).map_err(|e| format!("Bad piece link: {e}"))?);
+            }
+        } else if line.starts_with("#EXT-X-STREAM-INF") {
+            return Err("Got a master playlist instead of a song's playlist".to_string());
+        } else if !line.is_empty() && !line.starts_with('#') {
+            urls.push(join(line).map_err(|e| format!("Bad piece link: {e}"))?);
+        }
+    }
+    if urls.is_empty() {
+        return Err("The song's playlist has no pieces".to_string());
+    }
+    Ok(urls)
+}
+
+/// [piece] without its leading ID3v2 tag (HLS "packed audio" starts every
+/// piece with one; left in, they would sit between the AAC frames).
+fn strip_id3(piece: &[u8]) -> &[u8] {
+    if piece.len() < 10 || &piece[..3] != b"ID3" {
+        return piece;
+    }
+    let size = piece[6..10]
+        .iter()
+        .fold(0usize, |n, b| (n << 7) | (*b as usize & 0x7f));
+    let footer = if piece[5] & 0x10 != 0 { 10 } else { 0 };
+    piece.get(10 + size + footer..).unwrap_or(&[])
+}
+
+#[cfg(test)]
+mod hls_tests {
+    use super::*;
+
+    #[test]
+    fn strips_a_leading_id3_tag_only() {
+        let mut piece = b"ID3\x04\x00\x00\x00\x00\x00\x03abc".to_vec();
+        piece.extend_from_slice(b"\xff\xf1AAC");
+        assert_eq!(strip_id3(&piece), b"\xff\xf1AAC");
+        assert_eq!(strip_id3(b"\xff\xf1AAC"), b"\xff\xf1AAC");
+        // Footer flag: 10 more bytes after the tag.
+        let mut with_footer = b"ID3\x04\x00\x10\x00\x00\x00\x01x".to_vec();
+        with_footer.extend_from_slice(b"3DI\x04\x00\x10\x00\x00\x00\x01\xff\xf1");
+        assert_eq!(strip_id3(&with_footer), b"\xff\xf1");
+        // A cut-off tag gives nothing rather than garbage.
+        assert_eq!(strip_id3(b"ID3\x04\x00\x00\x00\x00\x01\x00ab"), b"");
+    }
+
+    #[test]
+    fn lists_pieces_in_order_resolving_relative_links() {
+        let pl = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:7.0,\nhttps://cdn.example/a/seg0.ts\n#EXTINF:7.0,\nseg1.ts\n#EXT-X-ENDLIST\n";
+        let urls = hls_piece_urls("https://m.example/p/index.m3u8", pl).unwrap();
+        assert_eq!(urls, [
+            "https://m.example/p/init.mp4",
+            "https://cdn.example/a/seg0.ts",
+            "https://m.example/p/seg1.ts",
+        ]);
+    }
+
+    #[test]
+    fn refuses_a_master_playlist_or_an_empty_one() {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n";
+        assert!(hls_piece_urls("https://m.example/x.m3u8", master).is_err());
+        assert!(hls_piece_urls("https://m.example/x.m3u8", "#EXTM3U\n").is_err());
+    }
 }
 
 /// Write title, artist, album, and cover art to the audio file at `file_path`

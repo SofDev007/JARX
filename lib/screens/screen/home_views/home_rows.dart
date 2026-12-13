@@ -15,6 +15,7 @@ import 'package:Bloomee/blocs/library/cubit/library_items_cubit.dart';
 import 'package:Bloomee/blocs/media_player/bloomee_player_cubit.dart';
 import 'package:Bloomee/screens/widgets/animated_list_item.dart';
 import 'package:audio_service/audio_service.dart' as audio;
+import 'package:Bloomee/screens/widgets/christmas/santa_hat.dart';
 import 'package:flutter/services.dart';
 import 'package:Bloomee/core/constants/route_paths.dart';
 import 'package:Bloomee/core/constants/setting_keys.dart';
@@ -34,6 +35,7 @@ import 'package:Bloomee/screens/widgets/never_suggest_button.dart';
 import 'package:Bloomee/screens/widgets/up_next_panel.dart' show recReasonText;
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
+import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/services/meta_resolver/cross_plugin_resolver.dart';
 import 'package:Bloomee/services/player/related_songs_manager.dart';
 import 'package:Bloomee/services/recommendations/candidate_gatherer.dart';
@@ -42,6 +44,7 @@ import 'package:Bloomee/services/recommendations/suggestion_blocklist.dart';
 import 'package:Bloomee/utils/load_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:Bloomee/screens/widgets/snowfall.dart' show SnowLedge;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -131,10 +134,12 @@ class _Logo extends StatelessWidget {
       child: GestureDetector(
         onTap: () => Navigator.push(
             context, MaterialPageRoute(builder: (_) => const About())),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.asset('assets/icons/jarx/icon_android.png',
-              width: 34, height: 34),
+        child: WithSantaHat(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.asset('assets/icons/jarx/icon_android.png',
+                width: 34, height: 34),
+          ),
         ),
       ),
     );
@@ -290,7 +295,8 @@ class _TrackRow extends StatelessWidget {
                       children: [
                         Stack(
                           children: [
-                            ClipRRect(
+                            SnowLedge(
+                                child: ClipRRect(
                               borderRadius: BorderRadius.circular(14),
                               child: LoadImageCached(
                                 imageUrl:
@@ -299,7 +305,7 @@ class _TrackRow extends StatelessWidget {
                                 width: _cardSize,
                                 height: _cardSize,
                               ),
-                            ),
+                            )),
                             // Suggestions only: never suggest this one again.
                             if (captions != null)
                               Positioned(
@@ -431,7 +437,8 @@ class _ShortcutGrid extends StatelessWidget {
   Widget _tile(_Shortcut s) {
     return GestureDetector(
       onTap: s.onTap,
-      child: Container(
+      child: SnowLedge(
+          child: Container(
         height: 56,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
@@ -457,7 +464,7 @@ class _ShortcutGrid extends StatelessWidget {
             const SizedBox(width: 6),
           ],
         ),
-      ),
+      )),
     );
   }
 }
@@ -480,7 +487,8 @@ class _TodaysMixCard extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-      child: GestureDetector(
+      child: SnowLedge(
+          child: GestureDetector(
         onTap: playAll,
         child: Container(
           height: 150,
@@ -544,7 +552,7 @@ class _TodaysMixCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -584,7 +592,8 @@ class JumpBackInCard extends StatelessWidget {
 
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: GestureDetector(
+            child: SnowLedge(
+                child: GestureDetector(
               onTap: play,
               onLongPress: () =>
                   showMoreBottomSheet(context, t, showSinglePlay: true),
@@ -693,7 +702,7 @@ class JumpBackInCard extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
+            )),
           );
         },
       ),
@@ -1129,11 +1138,12 @@ class YourPlaylistsRow extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ClipRRect(
+            SnowLedge(
+                child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: LoadImageCached(
                   imageUrl: s.image, width: _cardSize, height: _cardSize),
-            ),
+            )),
             const SizedBox(height: 7),
             Text(s.title,
                 maxLines: 1,
@@ -1448,7 +1458,10 @@ class _ForYouRowState extends State<ForYouRow> {
         if (state.tracks.isEmpty || resolvers == 0 || !widget.homeReady) {
           return const SizedBox.shrink();
         }
-        final seed = state.tracks.first;
+        // The last song played (videos have their own suggestions).
+        final seed = state.tracks.firstWhere(
+            (t) => MediaKinds.of(t) == MediaKind.song,
+            orElse: () => state.tracks.first);
         final key = '${seed.id}|$resolvers';
         if (key != _key) {
           _key = key;
@@ -1462,8 +1475,9 @@ class _ForYouRowState extends State<ForYouRow> {
             builder: (context, blocked) {
               final picks = [
                 for (final p in snap.data ?? const <ForYouPick>[])
-                  if (!(blocked.data ?? const {})
-                      .contains(SuggestionBlocklist.keyOf(p.$1)))
+                  if (MediaKinds.of(p.$1) == MediaKind.song &&
+                      !(blocked.data ?? const {})
+                          .contains(SuggestionBlocklist.keyOf(p.$1)))
                     p
               ];
               return picks.isEmpty

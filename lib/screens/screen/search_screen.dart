@@ -15,6 +15,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:Bloomee/blocs/settings_cubit/cubit/settings_cubit.dart';
 import 'package:Bloomee/blocs/media_player/bloomee_player_cubit.dart';
 import 'package:Bloomee/blocs/search_suggestions/search_suggestion_bloc.dart';
+import 'package:Bloomee/screens/widgets/snowfall.dart' show snowWhileTyping;
 import 'package:Bloomee/blocs/internet_connectivity/cubit/connectivity_cubit.dart';
 import 'package:Bloomee/blocs/downloader/cubit/downloader_cubit.dart';
 import 'package:Bloomee/core/models/media_playlist_model.dart';
@@ -74,6 +75,9 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     _contentBloc = ContentBloc(pluginService: ServiceLocator.pluginService);
     _scrollController.addListener(_onSearchScroll);
+    // Christmas snow falls on Search only while typing (suggestions open),
+    // not over the results.
+    _isSuggestionPanelOpenNotifier.addListener(_snowWhileTyping);
 
     _searchFocusNode.addListener(() {
       if (_searchFocusNode.hasFocus) {
@@ -102,6 +106,9 @@ class _SearchScreenState extends State<SearchScreen> {
     tabTaps.addListener(_onTabTap);
   }
 
+  void _snowWhileTyping() =>
+      snowWhileTyping.value = _isSuggestionPanelOpenNotifier.value;
+
   void _onTabTap() {
     if (tabTaps.value.$1 == 2) _focusForNextSearch();
   }
@@ -125,6 +132,8 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     tabTaps.removeListener(_onTabTap);
+    _isSuggestionPanelOpenNotifier.removeListener(_snowWhileTyping);
+    snowWhileTyping.value = false;
     _scrollController.dispose();
     _textEditingController.dispose();
     _searchFocusNode.dispose();
@@ -1370,7 +1379,9 @@ class _SliverSearchResults extends StatelessWidget {
             ),
           ),
         if (tracks.isNotEmpty) ...[
-          _sliverSectionHeader(AppLocalizations.of(context)!.searchTracks),
+          _sliverSectionHeader(pluginId == ytVideoPlugin
+              ? 'Videos'
+              : AppLocalizations.of(context)!.searchTracks),
           SliverPadding(
             padding: const EdgeInsets.only(bottom: 12),
             sliver: SliverList(

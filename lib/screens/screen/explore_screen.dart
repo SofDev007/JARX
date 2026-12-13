@@ -4,6 +4,8 @@ import 'package:Bloomee/screens/widgets/tip_overlay.dart';
 import 'package:Bloomee/core/constants/quips.dart';
 import 'package:Bloomee/blocs/internet_connectivity/cubit/connectivity_cubit.dart';
 import 'package:Bloomee/blocs/notification/notification_cubit.dart';
+import 'package:Bloomee/screens/widgets/boss_bell_glow.dart';
+import 'package:Bloomee/services/inbox/boss_inbox.dart';
 import 'package:Bloomee/blocs/settings_cubit/cubit/settings_cubit.dart';
 import 'package:Bloomee/core/di/service_locator.dart';
 import 'package:Bloomee/core/models/exported.dart';
@@ -26,6 +28,10 @@ import 'package:icons_plus/icons_plus.dart';
 import '../widgets/horizontal_card_view.dart';
 import 'package:badges/badges.dart' as badges;
 import 'package:Bloomee/screens/widgets/update_tour.dart';
+import 'package:Bloomee/screens/widgets/christmas/home_card.dart';
+import 'package:Bloomee/screens/widgets/christmas/shake_tip.dart';
+import 'package:Bloomee/services/rewind/rewind_data.dart' show prefetchRewindYears;
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
@@ -34,6 +40,7 @@ class ExploreScreen extends StatefulWidget {
 }
 
 class _ExploreScreenState extends State<ExploreScreen> {
+  final _shakeTipLink = LayerLink();
   bool isUpdateChecked = false;
   late final ContentBloc _homeContentBloc;
 
@@ -43,6 +50,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _homeContentBloc = ContentBloc(pluginService: ServiceLocator.pluginService);
     _tryLoadHomeSections();
     _maybeAskLayout();
+    // Then, while the Rewind tile shows, the songs' release years quietly.
+    BossInbox.start(); // messages from the owner, now and on every return
+    RewindFlag.check().then((_) {
+      if (RewindFlag.year.value case final y?) prefetchRewindYears(y);
+    });
   }
 
   bool _layoutAsked = false;
@@ -148,7 +160,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
           ),
         ],
         child: Scaffold(
-          body: RefreshIndicator(
+          body: Stack(children: [
+            RefreshIndicator(
             color: Default_Theme.accentColor2,
             backgroundColor: Default_Theme.themeColor,
             strokeWidth: 2.5,
@@ -169,6 +182,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 SliverList(
                   delegate: SliverChildListDelegate(
                     [
+                      // The ONE Home card: Rewind + Christmas / New Year
+                      // pages (sticky slider), fairy lights on top.
+                      HomeFeatureCard(tipLink: _shakeTipLink),
                       BlocBuilder<SettingsCubit, SettingsState>(
                         buildWhen: (a, b) => a.homeLayout != b.homeLayout,
                         builder: (context, settings) =>
@@ -292,6 +308,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ],
             ),
           ),
+            // Christmas: the shake tip floats over Home, under the card.
+            ShakeTipLayer(link: _shakeTipLink),
+          ]),
           backgroundColor: Default_Theme.themeColor,
         ),
       ),
@@ -349,8 +368,12 @@ class CustomDiscoverBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<SettingsCubit, SettingsState>(
       buildWhen: (a, b) => a.homeLayout != b.homeLayout,
-      builder: (context, state) => SliverAppBar(
+      builder: (context, state) => ValueListenableBuilder<bool>(
+        valueListenable: RewindFlag.christmas,
+        builder: (context, christmas, _) => SliverAppBar(
         floating: true,
+        // Christmas: a taller bar so the logo's Santa hat isn't cut off.
+        toolbarHeight: christmas ? 70 : kToolbarHeight,
         surfaceTintColor: Default_Theme.themeColor,
         backgroundColor: Default_Theme.themeColor,
         title: Row(
@@ -365,6 +388,7 @@ class CustomDiscoverBar extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -375,7 +399,11 @@ class NotificationIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Keyed so the compulsory-update tour can put its spotlight here.
-    return KeyedSubtree(
+    // A message from the owner: the bell glows yellow and shakes until opened.
+    return ValueListenableBuilder<bool>(
+      valueListenable: BossInbox.unseen,
+      builder: (context, boss, bell) => BossBellGlow(on: boss, child: bell!),
+      child: KeyedSubtree(
         key: updateBellKey,
         child: BlocBuilder<NotificationCubit, NotificationState>(
           builder: (context, state) {
@@ -438,7 +466,7 @@ class NotificationIcon extends StatelessWidget {
                   ),
                 ));
           },
-        ));
+        )));
   }
 }
 

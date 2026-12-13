@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Birthday wish at 00:00 (BirthdayAlarm.kt): an exact alarm, booked again
+         after a reboot. USE_EXACT_ALARM is granted on Android 13+. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Live visualizer: Android's Visualizer reads JARX's own audio output, but
@@ -39,6 +44,11 @@
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme" />
+            <!-- Jam links are handled by JARX itself (MainActivity -> JamSession);
+                 Flutter's own deep linking sent them to the router: "Page Not Found". -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
             
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -65,7 +75,22 @@
                 <data android:scheme="file" />
                 <data android:scheme="content" />
             </intent-filter>
-            
+            <!-- Jam and song-gift links open JARX (the server's assetlinks.json proves it's ours). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="jarx.jarx-backend.workers.dev" android:pathPrefix="/j/" />
+                <data android:scheme="https" android:host="jarx.jarx-backend.workers.dev" android:pathPrefix="/g/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jarx" android:host="jam" />
+                <data android:scheme="jarx" android:host="gift" />
+            </intent-filter>
+
             <meta-data
                 android:name="android.service.chooser.chooser_target_service"
                 android:value="androidx.sharetarget.ChooserTargetServiceCompat" />
@@ -95,6 +120,15 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <receiver android:name=".BirthdayReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true" tools:ignore="Instantiatable">

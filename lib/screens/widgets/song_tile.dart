@@ -15,6 +15,7 @@ import 'package:Bloomee/core/models/exported.dart' hide MediaItem;
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/screens/widgets/media_metadata_links.dart';
 import 'package:Bloomee/utils/load_image.dart';
+import 'package:Bloomee/screens/widgets/video_thumb.dart';
 
 class SongCardWidget extends StatelessWidget {
   final Track song;
@@ -66,6 +67,7 @@ class SongCardWidget extends StatelessWidget {
       builder: (context, snapshot) {
         final isPlaying = snapshot.data?.id == song.id;
         final l10n = AppLocalizations.of(context)!;
+        final youTube = isYouTubeVideo(song.id);
 
         return AnimatedContainer(
           duration: const Duration(milliseconds: 350),
@@ -127,20 +129,24 @@ class SongCardWidget extends StatelessWidget {
                         ),
                       ),
 
-                    // ── Thumbnail ──
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: SizedBox(
-                        width: isWide ? 86 : 50,
-                        height: 50,
-                        child: LoadImageCached(
-                          imageUrl: song.thumbnail.urlLow ?? song.thumbnail.url,
-                          fallbackUrl:
-                              song.thumbnail.urlLow ?? song.thumbnail.url,
-                          fit: BoxFit.cover,
+                    // ── Thumbnail ── (YouTube: the video's 16:9 picture)
+                    if (youTube)
+                      VideoThumb(song)
+                    else
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: isWide ? 86 : 50,
+                          height: 50,
+                          child: LoadImageCached(
+                            imageUrl:
+                                song.thumbnail.urlLow ?? song.thumbnail.url,
+                            fallbackUrl:
+                                song.thumbnail.urlLow ?? song.thumbnail.url,
+                            fit: BoxFit.cover,
+                          ),
                         ),
                       ),
-                    ),
                     const SizedBox(width: 14),
 
                     // ── Animated Title & Subtitle ──
@@ -167,7 +173,28 @@ class SongCardWidget extends StatelessWidget {
                             child: Text(song.title),
                           ),
                           const SizedBox(height: 3),
-                          if (subtitleOverride != null)
+                          if (youTube)
+                            Row(children: [
+                              KindTag(song),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  subtitleOverride ??
+                                      song.artists
+                                          .map((a) => a.name)
+                                          .join(', '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Default_Theme.primaryColor2
+                                        .withValues(alpha: 0.65),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                            ])
+                          else if (subtitleOverride != null)
                             Text(
                               subtitleOverride!,
                               maxLines: 1,

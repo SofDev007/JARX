@@ -4,12 +4,18 @@
 // ponytail: no rate limiting; fine for ~60 users on the free plan. Add a
 // per-IP limit (Cloudflare rate-limiting binding) if the Worker gets abused.
 
+import { adminPage } from './admin_page.js';
 import { FAVICON_PNG_B64 } from './favicon.js';
 import * as ai from './ai.js';
 import * as remote from './remote.js';
+import * as jam from './jam.js';
+import * as health from './health.js';
+import * as gifts from './gifts.js';
 
-// The account's Durable Object (remote control between its phones).
+// The account's Durable Object (remote control between its phones), and one
+// per Jam (listen together).
 export { Remote } from './remote.js';
+export { JamRoom } from './jam.js';
 
 const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
 const SESSION_DAYS = 180;
@@ -92,14 +98,14 @@ async function signIn(req, env) {
   if (!g) return json({ error: 'bad_token' }, 401);
   const t = now();
   await env.DB.prepare(
-    `INSERT INTO users (id, email, name, photo, first_seen, last_seen, app_version, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO users (id, email, name, photo, first_seen, last_seen, app_version, status, status_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET email = excluded.email, name = excluded.name,
        photo = excluded.photo, last_seen = excluded.last_seen,
        app_version = coalesce(excluded.app_version, users.app_version)`)
     .bind(g.sub, g.email, clip(g.name, 200), clip(g.picture, 500), t, t, clip(body.appVersion, 40),
       // New people wait for the owner's OK while approval is on.
-      env.APPROVAL === 'on' && g.email !== env.ADMIN_EMAIL ? 'pending' : 'active')
+      env.APPROVAL === 'on' && g.email !== env.ADMIN_EMAIL ? 'pending' : 'active', t)
     .run();
   const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(g.sub).first();
   if (user.status === 'banned') return json({ error: 'banned', reason: user.ban_reason || '' }, 403);
@@ -122,8 +128,30 @@ async function signIn(req, env) {
 
 const publicUser = (u, env) => ({
   id: u.id, email: u.email, name: u.name, photo: u.photo, status: u.status,
-  admin: u.email === env.ADMIN_EMAIL,
+  admin: u.email === env.ADMIN_EMAIL, birthday: u.birthday || '',
 });
+
+/** 'YYYY-MM-DD' that is a real day from 1900 to today (a day of slack for
+ *  time zones), else null. */
+export function validBirthday(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof s === 'string' ? s : '');
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]];
+  const t = Date.UTC(y, mo - 1, d), date = new Date(t);
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  if (y < 1900 || t > Date.now() + 86400_000) return null;
+  return s;
+}
+
+/** PUT /me/birthday {birthday: 'YYYY-MM-DD' | null}: null removes it. */
+async function setBirthday(req, env, user) {
+  const b = await req.json().catch(() => null);
+  if (!b || !('birthday' in b)) return json({ error: 'bad_body' }, 400);
+  const day = b.birthday === null ? null : validBirthday(b.birthday);
+  if (b.birthday !== null && !day) return json({ error: 'bad_birthday' }, 400);
+  await env.DB.prepare('UPDATE users SET birthday = ? WHERE id = ?').bind(day, user.id).run();
+  return json({ user: publicUser({ ...user, birthday: day }, env) });
+}
 
 // ---- Sync: newest snapshot wins, per kind (the app merges before it uploads) ----
 
@@ -206,7 +234,8 @@ async function reportProblem(req, env, user) {
 
 async function listProblems(env) {
   const { results } = await env.DB.prepare(
-    `SELECT p.at, p.text, p.app, p.device, u.email FROM problem_reports p LEFT JOIN users u ON u.id = p.user_id
+    `SELECT p.at, p.text, p.app, p.device, p.user_id AS user, u.email, u.name, u.photo
+     FROM problem_reports p LEFT JOIN users u ON u.id = p.user_id
      ORDER BY p.id DESC LIMIT 50`).all();
   return json({ problems: results });
 }
@@ -216,7 +245,7 @@ async function listProblems(env) {
 async function listUsers(env, admin) {
   const { results } = await env.DB.prepare(
     `SELECT u.id, u.email, u.name, u.photo, u.first_seen, u.last_seen, u.app_version,
-            u.status, u.ban_reason, u.id = ? AS self,
+            u.status, u.ban_reason, u.status_at, u.id = ? AS self,
             (SELECT count(DISTINCT s.device) FROM sessions s
               WHERE s.user_id = u.id AND s.expires_at > ? AND s.device IS NOT ?) AS phones
      FROM users u ORDER BY u.last_seen DESC`)
@@ -267,8 +296,56 @@ async function setStatus(req, env, admin, status) {
   const body = await req.json().catch(() => ({}));
   if (!body.id || body.id === admin.id) return json({ error: 'bad_user' }, 400);
   const banned = status === 'banned';
-  await env.DB.prepare('UPDATE users SET status = ?, ban_reason = ? WHERE id = ?')
-    .bind(status, banned ? clip(body.reason, 300) || '' : null, body.id).run();
+  await env.DB.prepare('UPDATE users SET status = ?, ban_reason = ?, status_at = ? WHERE id = ?')
+    .bind(status, banned ? clip(body.reason, 300) || '' : null, now(), body.id).run();
+  return json({ ok: true });
+}
+
+// ---- The owner's messages ("Message from Boss" in the app's bell) ----
+
+export const MESSAGE_MAX = 500;
+
+/** POST /admin/message {id, text}: plain text only, to one real account. */
+async function sendMessage(req, env, admin) {
+  const b = await req.json().catch(() => ({}));
+  const text = typeof b.text === 'string' ? b.text.trim().slice(0, MESSAGE_MAX) : '';
+  if (!text || typeof b.id !== 'string' || b.id === admin.id) return json({ error: 'bad_body' }, 400);
+  if (!(await env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(b.id).first())) return json({ error: 'no_user' }, 404);
+  await env.DB.prepare('INSERT INTO messages (user_id, at, text) VALUES (?, ?, ?)').bind(b.id, now(), text).run();
+  await env.DB.prepare(
+    'DELETE FROM messages WHERE id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT 2000)').run();
+  return json({ ok: true });
+}
+
+async function listMessages(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT m.id, m.at, m.text, m.delivered_at, m.seen_at, m.user_id AS user, u.email, u.name, u.photo
+     FROM messages m LEFT JOIN users u ON u.id = m.user_id ORDER BY m.id DESC LIMIT 100`).all();
+  return json({ messages: results });
+}
+
+/** GET /inbox: the owner's messages this phone hasn't had yet. */
+async function inbox(env, user) {
+  const { results } = await env.DB.prepare(
+    'SELECT id, at, text FROM messages WHERE user_id = ? AND delivered_at IS NULL ORDER BY id LIMIT 20')
+    .bind(user.id).all();
+  if (results.length) {
+    await env.DB.prepare(
+      `UPDATE messages SET delivered_at = ? WHERE user_id = ? AND id IN (${results.map(() => '?').join(',')})`)
+      .bind(now(), user.id, ...results.map((m) => m.id)).run();
+  }
+  return json({ messages: results });
+}
+
+/** POST /inbox/seen {ids}: the person opened the bell. */
+async function inboxSeen(req, env, user) {
+  const b = await req.json().catch(() => ({}));
+  const ids = (Array.isArray(b.ids) ? b.ids : []).filter(Number.isInteger).slice(0, 50);
+  if (ids.length) {
+    await env.DB.prepare(
+      `UPDATE messages SET seen_at = coalesce(seen_at, ?) WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')})`)
+      .bind(now(), user.id, ...ids).run();
+  }
   return json({ ok: true });
 }
 
@@ -280,9 +357,16 @@ async function route(req, env) {
     return new Response(Uint8Array.from(atob(FAVICON_PNG_B64), (c) => c.charCodeAt(0)), {
       headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=604800' } });
   }
-  const page = { 'GET /': HOME_PAGE, 'GET /privacy': PRIVACY_PAGE, 'GET /admin': path === 'GET /admin' && adminPage(env) }[path];
+  const page = { 'GET /': HOME_PAGE, 'GET /privacy': PRIVACY_PAGE, 'GET /admin': path === 'GET /admin' && adminPage(env, ADMIN_DEVICE),
+    'GET /signin/desktop': path === 'GET /signin/desktop' && desktopSignInPage(env) }[path];
   if (page) return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', ...PAGE_HEADERS } });
   if (path === 'POST /auth/google') return signIn(req, env);
+  // Jam links: public (the page, and Android's check that JARX owns them).
+  if (path === 'GET /.well-known/assetlinks.json') return json(jam.ASSET_LINKS);
+  const jamLink = /^GET \/j\/([A-Za-z0-9]{1,12})$/.exec(path);
+  if (jamLink) return jam.linkPage(jamLink[1].toUpperCase());
+  const giftLink = /^GET \/g\/([A-Za-z0-9]{1,16})$/.exec(path);
+  if (giftLink) return gifts.linkPage(giftLink[1]);
 
   const user = await sessionUser(req, env);
   if (!user) return json({ error: 'signed_out' }, 401);
@@ -292,6 +376,11 @@ async function route(req, env) {
   if (user.status === 'pending' && !leaving) return json({ error: 'pending' }, 403);
   const isAdmin = user.email === env.ADMIN_EMAIL;
 
+  const jamJoin = /^GET \/jam\/([A-Za-z0-9]{1,12})$/.exec(path);
+  if (jamJoin) return jam.join(req, env, user, jamJoin[1].toUpperCase());
+  const giftOpen = /^GET \/gift\/([A-Za-z0-9]{1,16})$/.exec(path);
+  if (giftOpen) return gifts.open(env, giftOpen[1]);
+
   switch (path) {
     case 'GET /me':
       await env.DB.batch([
@@ -300,16 +389,19 @@ async function route(req, env) {
         env.DB.prepare('UPDATE sessions SET last_used = ? WHERE token_hash = ?').bind(now(), user.token_hash),
       ]);
       return json({ user: publicUser(user, env) });
+    case 'PUT /me/birthday':
+      return setBirthday(req, env, user);
     case 'POST /signout':
       await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.token_hash).run();
       return json({ ok: true });
     case 'DELETE /me':
-      await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports'].map((t) =>
+      await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports', 'play_health', 'messages'].map((t) =>
         env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id))
+        .concat(env.DB.prepare('DELETE FROM gifts WHERE from_user = ?').bind(user.id))
         .concat(user.status === 'banned'
           // A ban outlives the account: keep a bare record so signing in
           // again is refused (name and photo are dropped).
-          ? env.DB.prepare('UPDATE users SET name = NULL, photo = NULL WHERE id = ?').bind(user.id)
+          ? env.DB.prepare('UPDATE users SET name = NULL, photo = NULL, birthday = NULL WHERE id = ?').bind(user.id)
           : env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)));
       return json({ ok: true });
     case 'GET /sync':
@@ -322,10 +414,34 @@ async function route(req, env) {
       return ai.tags(req, env, user);
     case 'POST /ai/report':
       return ai.report(req, env, user);
+    case 'POST /jam':
+      return jam.create(req, env, user);
     case 'GET /remote':
       return remote.connect(req, env, user);
     case 'POST /report':
       return reportProblem(req, env, user);
+    case 'POST /gift':
+      return gifts.create(req, env, user);
+    case 'GET /flags':
+      return health.flagsFor(env, user, isAdmin);
+    case 'GET /inbox':
+      return inbox(env, user);
+    case 'POST /inbox/seen':
+      return inboxSeen(req, env, user);
+    case 'GET /admin/messages':
+      return isAdmin ? listMessages(env) : json({ error: 'not_admin' }, 403);
+    case 'POST /admin/message':
+      return isAdmin ? sendMessage(req, env, user) : json({ error: 'not_admin' }, 403);
+    case 'POST /health':
+      return health.report(req, env, user);
+    case 'GET /admin/flags':
+      return isAdmin ? health.adminFlags(env) : json({ error: 'not_admin' }, 403);
+    case 'POST /admin/flag':
+      return isAdmin ? health.setFlag(req, env) : json({ error: 'not_admin' }, 403);
+    case 'GET /admin/health':
+      return isAdmin ? health.adminHealth(env) : json({ error: 'not_admin' }, 403);
+    case 'POST /admin/test-alert':
+      return isAdmin ? health.testAlert(env) : json({ error: 'not_admin' }, 403);
     case 'GET /admin/problems':
       return isAdmin ? listProblems(env) : json({ error: 'not_admin' }, 403);
     case 'GET /admin/reports':
@@ -361,284 +477,41 @@ export default {
       return json({ error: 'server' }, 500);
     }
   },
+  // The hourly cron ([triggers] in wrangler.toml): playback alarms.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(health.hourly(env).catch((e) => console.error('hourly', e)));
+    ctx.waitUntil(gifts.cleanup(env).catch((e) => console.error('gifts', e)));
+  },
 };
 
-// ---- The owner's page: sign in with Google, see everyone and their phones ----
+// ---- The owner's page: admin_page.js ----
 
-function adminPage(env) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>JARX Console</title>
-<link rel="icon" type="image/png" href="/favicon.png">
-<script src="https://accounts.google.com/gsi/client" async></script>
-<style>
-:root{--bg:#0a040c;--panel:#140c18;--panel2:#1b1120;--line:#2a1d30;--text:#daeaf7;--muted:#9a8fa3;
---blue:#0ea5e0;--blue2:#18c9ed;--pink:#fe385e;--green:#3ddc84;--amber:#ffb020}
-*{box-sizing:border-box}
-body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#2a0f2a 0,transparent 60%),var(--bg);
-color:var(--text);font:14.5px/1.5 "Segoe UI",system-ui,sans-serif;min-height:100vh}
-button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:8px 14px;font-weight:600}
-input{font:inherit}
-.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:14px 24px;
-background:rgba(10,4,12,.82);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.top img.logo{width:34px;height:34px;border-radius:9px}
-.top h1{margin:0;font-size:18px;letter-spacing:.2px}
-.top h1 span{background:linear-gradient(90deg,var(--blue2),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
-.top .sp{flex:1}
-.me{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
-.me img{width:30px;height:30px;border-radius:50%}
-.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
-.ghost:hover{border-color:var(--blue)}
-main{max-width:1180px;margin:0 auto;padding:22px 24px 60px}
-.signin{max-width:380px;margin:12vh auto;text-align:center;background:var(--panel);border:1px solid var(--line);
-border-radius:22px;padding:34px 28px}
-.signin img{width:64px;height:64px;border-radius:16px}
-.signin h2{margin:14px 0 4px}
-.signin p{color:var(--muted);margin:0 0 22px}
-.g_id_signin{display:flex;justify-content:center}
-.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-bottom:22px}
-.stat{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
-.stat b{display:block;font-size:26px;line-height:1.2}
-.stat span{color:var(--muted);font-size:12.5px}
-.stat.pink b{color:var(--pink)}.stat.blue b{color:var(--blue2)}.stat.amber b{color:var(--amber)}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
-.search{flex:1;min-width:220px;background:var(--panel);border:1px solid var(--line);color:var(--text);
-border-radius:12px;padding:10px 14px;outline:none}
-.search:focus{border-color:var(--blue)}
-.chip{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:20px;padding:6px 14px}
-.chip.on{background:rgba(14,165,224,.15);border-color:var(--blue);color:var(--blue2)}
-h2.sec{font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:30px 0 12px}
-.user{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin-bottom:10px;overflow:hidden}
-.user .row{display:flex;align-items:center;gap:14px;padding:14px 16px}
-.user .av{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--pink));
-display:grid;place-items:center;font-weight:700;color:#fff;flex:none;overflow:hidden}
-.user .av img{width:100%;height:100%;object-fit:cover}
-.who{flex:1;min-width:0}
-.who .n{font-weight:700;font-size:15px}
-.who .e{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.meta{display:flex;gap:16px;color:var(--muted);font-size:12.5px;flex-wrap:wrap}
-.meta b{color:var(--text);font-weight:600}
-.pill{font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px;white-space:nowrap}
-.pill.active{background:rgba(61,220,132,.14);color:var(--green)}
-.pill.pending{background:rgba(255,176,32,.14);color:var(--amber)}
-.pill.banned{background:rgba(254,56,94,.15);color:var(--pink)}
-.pill.you{background:rgba(14,165,224,.15);color:var(--blue2)}
-.phonesbtn{background:var(--panel2);border:1px solid var(--line);color:var(--text);display:flex;gap:6px;align-items:center}
-.phonesbtn .arr{transition:transform .2s}.open .phonesbtn .arr{transform:rotate(180deg)}
-.acts{display:flex;gap:8px}
-.ok{background:var(--green);color:#062}.ban{background:var(--pink);color:#fff}.unban{background:var(--panel2);color:var(--green);border:1px solid var(--green)}
-.phones{display:none;border-top:1px solid var(--line);background:var(--panel2);padding:10px 16px 14px}
-.open .phones{display:block}
-.phone{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr auto;gap:12px;align-items:center;padding:10px 0;
-border-bottom:1px dashed var(--line);font-size:13px}
-.phone:last-of-type{border-bottom:0}
-.phone .d{font-weight:600;display:flex;gap:8px;align-items:center}
-.phone small{display:block;color:var(--muted);font-size:11.5px}
-.tag{font-size:10.5px;padding:1px 7px;border-radius:8px;background:rgba(14,165,224,.15);color:var(--blue2)}
-.tag.stale{background:rgba(255,176,32,.14);color:var(--amber)}
-.mini{padding:6px 12px;font-size:12.5px;background:transparent;border:1px solid var(--pink);color:var(--pink)}
-.mini:hover{background:rgba(254,56,94,.12)}
-.phones .foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;color:var(--muted);font-size:12.5px}
-.empty{color:var(--muted);padding:12px 0}
-.report{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:10px}
-.report .h{display:flex;justify-content:space-between;color:var(--muted);font-size:12.5px;margin-bottom:8px}
-.report .q{color:var(--muted)}.report .a{margin-top:6px;border-left:3px solid var(--pink);padding-left:10px}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(30px);opacity:0;
-background:#22152a;border:1px solid var(--blue);color:var(--text);padding:10px 18px;border-radius:12px;transition:.25s}
-.toast.show{opacity:1;transform:translateX(-50%)}
-@media (max-width:760px){.meta{display:none}.phone{grid-template-columns:1fr auto}.phone .c{display:none}.top{padding:12px 14px}main{padding:16px 14px 50px}}
-</style></head><body>
-<div class="top">
-  <img class="logo" src="/favicon.png" alt="">
-  <h1><span>JARX</span> Console</h1>
-  <div class="sp"></div>
-  <div class="me" id="me" hidden><img id="meImg" alt="" referrerpolicy="no-referrer"><span id="meName"></span>
-    <button class="ghost" id="out">Sign out</button></div>
-</div>
-<div id="g_id_onload" data-client_id="${env.GOOGLE_CLIENT_ID}" data-callback="signedIn" data-auto_select="true"></div>
-<main>
-  <div class="signin" id="signin" hidden>
-    <img src="/favicon.png" alt="">
-    <h2>Owner sign-in</h2>
-    <p id="msg">Sign in with the JARX owner's Google account.</p>
-    <div class="g_id_signin" data-theme="filled_black" data-shape="pill"></div>
-  </div>
-  <div id="app" hidden>
-    <div class="stats" id="stats"></div>
-    <div class="bar">
-      <input class="search" id="q" placeholder="Search name, email or phone…">
-      <button class="chip on" data-f="all">All</button>
-      <button class="chip" data-f="active">Active</button>
-      <button class="chip" data-f="pending">Waiting</button>
-      <button class="chip" data-f="banned">Banned</button>
-      <button class="ghost" id="reload">Refresh</button>
-    </div>
-    <div id="users"></div>
-    <h2 class="sec">Problems reported</h2>
-    <div id="problems"></div>
-    <h2 class="sec">Reported Jarvix replies</h2>
-    <div id="reports"></div>
-  </div>
-</main>
-<div class="toast" id="toast"></div>
+// Sign-in for the laptop app (Google has no in-app sign-in on Windows). JARX
+// opens this page in the browser with ?port=<local port>&state=<random>; the
+// page gets Google's ID token and hands it to JARX on 127.0.0.1:<port>,
+// which then signs in through POST /auth/google like a phone. Only a
+// loopback address is ever used, and JARX checks state, so no other site or
+// app can push a sign-in into it.
+// ponytail: the token rides in the 127.0.0.1 URL (local history only; it
+// expires in an hour and only signs into JARX); POST it instead if that matters.
+function desktopSignInPage(env) {
+  return `<!doctype html><html><head>${STYLE}<title>Sign in to JARX</title>
+<script src="https://accounts.google.com/gsi/client" async></script></head><body>
+<h1>Sign in to JARX on this laptop</h1>
+<p id="msg">Choose your Google account. JARX opens by itself when you're done.</p>
+<div id="g_id_onload" data-client_id="${env.GOOGLE_CLIENT_ID}" data-callback="signedIn"></div>
+<div class="g_id_signin" data-type="standard" data-theme="filled_black" data-size="large" data-text="continue_with" data-shape="pill"></div>
 <script>
-var token = sessionStorage.getItem('jarxAdmin');
-var data = null, filter = 'all', openIds = {};
-function $(id) { return document.getElementById(id); }
-function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function toast(t) { var x = $('toast'); x.textContent = t; x.classList.add('show'); clearTimeout(x._t); x._t = setTimeout(function () { x.classList.remove('show'); }, 2600); }
-function ago(ms) {
-  if (!ms) return 'never';
-  var s = (Date.now() - ms) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return Math.floor(s / 60) + ' min ago';
-  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-  if (s < 86400 * 30) return Math.floor(s / 86400) + ' d ago';
-  return new Date(ms).toLocaleDateString();
+var q = new URLSearchParams(location.search), port = q.get('port') || '', state = q.get('state') || '';
+var ok = /^[0-9]{4,5}$/.test(port) && +port >= 1024 && +port <= 65535 && /^[A-Za-z0-9]{16,64}$/.test(state);
+if (!ok) document.getElementById('msg').textContent = 'Open this page from JARX on your laptop (Settings › Account › Sign in).';
+function signedIn(resp) {
+  if (!ok) return;
+  document.getElementById('msg').textContent = "You're signed in. Go back to JARX; you can close this tab.";
+  location.href = 'http://127.0.0.1:' + port + '/done?state=' + encodeURIComponent(state) +
+    '&id_token=' + encodeURIComponent(resp.credential);
 }
-function date(ms) { return ms ? new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
-async function api(method, path, body) {
-  var r = await fetch(path, { method: method, body: body && JSON.stringify(body),
-    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } });
-  var j = await r.json();
-  if (!r.ok) throw new Error(j.error || r.status);
-  return j;
-}
-function showSignIn(text) {
-  $('app').hidden = true; $('me').hidden = true; $('signin').hidden = false;
-  if (text) $('msg').textContent = text;
-}
-async function signedIn(resp) {
-  var r = await fetch('/auth/google', { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ idToken: resp.credential, device: '${ADMIN_DEVICE}' }) });
-  var j = await r.json();
-  if (!r.ok) return showSignIn('Sign-in failed: ' + j.error);
-  if (!j.user.admin) return showSignIn('This Google account is not the JARX owner.');
-  token = j.token;
-  sessionStorage.setItem('jarxAdmin', token);
-  sessionStorage.setItem('jarxAdminMe', JSON.stringify(j.user));
-  load();
-}
-$('out').onclick = async function () {
-  try { await api('POST', '/signout'); } catch (e) {}
-  sessionStorage.clear(); token = null;
-  if (window.google) google.accounts.id.disableAutoSelect();
-  showSignIn('Signed out.');
-};
-function stat(n, label, cls) { var d = el('div', 'stat ' + (cls || '')); d.append(el('b', '', n), el('span', '', label)); return d; }
-async function load() {
-  if (!token) return showSignIn();
-  try { data = await api('GET', '/admin/users'); }
-  catch (e) {
-    sessionStorage.removeItem('jarxAdmin'); token = null;
-    return showSignIn(e.message === 'not_admin' ? 'This Google account is not the JARX owner.' : 'Please sign in again.');
-  }
-  $('signin').hidden = true; $('app').hidden = false; $('me').hidden = false;
-  var me = JSON.parse(sessionStorage.getItem('jarxAdminMe') || '{}');
-  $('meName').textContent = me.name || me.email || 'Owner';
-  if (me.photo) $('meImg').src = me.photo; else $('meImg').hidden = true;
-  var s = data.stats, st = $('stats'); st.textContent = '';
-  st.append(stat(s.users, 'Users'), stat(s.activeToday, 'Active today', 'blue'), stat(s.phones, 'Phones signed in'),
-    stat(s.pending, 'Waiting for approval', 'amber'), stat(s.banned, 'Banned', 'pink'), stat(s.aiChatsToday, 'Jarvix chats today', 'blue'));
-  render();
-  var pr = await api('GET', '/admin/problems').catch(function () { return { problems: [] }; });
-  var pbox = $('problems'); pbox.textContent = '';
-  if (!pr.problems.length) pbox.append(el('div', 'empty', 'No problems reported.'));
-  pr.problems.forEach(function (x) {
-    var c = el('div', 'report'), h = el('div', 'h');
-    h.append(el('span', '', x.email || ''), el('span', '', ago(x.at)));
-    c.append(h, el('div', 'a', x.text), el('div', 'q', [x.app && 'JARX ' + x.app, x.device].filter(Boolean).join(' · ')));
-    pbox.append(c);
-  });
-  var r = await api('GET', '/admin/reports').catch(function () { return { reports: [] }; });
-  var box = $('reports'); box.textContent = '';
-  if (!r.reports.length) box.append(el('div', 'empty', 'Nothing reported. Jarvix is behaving.'));
-  r.reports.forEach(function (x) {
-    var c = el('div', 'report'), h = el('div', 'h');
-    h.append(el('span', '', x.email || ''), el('span', '', ago(x.at)));
-    c.append(h, el('div', 'q', x.said ? 'They said: ' + x.said : ''), el('div', 'a', x.reply));
-    box.append(c);
-  });
-}
-function statusPill(u) {
-  if (u.self) return el('span', 'pill you', 'You');
-  return u.status === 'banned' ? el('span', 'pill banned', 'Banned')
-    : u.status === 'pending' ? el('span', 'pill pending', 'Waiting') : el('span', 'pill active', 'Active');
-}
-async function act(path, body, done) { try { await api('POST', path, body); toast(done); await load(); } catch (e) { toast('Failed: ' + e.message); } }
-function render() {
-  var q = $('q').value.trim().toLowerCase(), list = $('users'); list.textContent = '';
-  var users = data.users.filter(function (u) {
-    if (filter !== 'all' && u.status !== filter) return false;
-    if (!q) return true;
-    var hay = [u.name, u.email].concat(u.sessions.map(function (x) { return x.device; })).join(' ').toLowerCase();
-    return hay.indexOf(q) >= 0;
-  });
-  if (!users.length) list.append(el('div', 'empty', 'No one matches.'));
-  users.forEach(function (u) {
-    var card = el('div', 'user' + (openIds[u.id] ? ' open' : '')), row = el('div', 'row');
-    var av = el('div', 'av');
-    if (u.photo) { var im = new Image(); im.referrerPolicy = 'no-referrer'; im.src = u.photo; av.append(im); }
-    else av.textContent = (u.name || u.email || '?')[0].toUpperCase();
-    var who = el('div', 'who'), n = el('div', 'n', (u.name || '(no name)') + ' ');
-    n.append(statusPill(u));
-    who.append(n, el('div', 'e', u.email));
-    if (u.status === 'banned' && u.ban_reason) who.append(el('div', 'e', 'Reason: ' + u.ban_reason));
-    var meta = el('div', 'meta');
-    [['Version', u.app_version || '–'], ['Last seen', ago(u.last_seen)], ['Joined', date(u.first_seen)]].forEach(function (m) {
-      var d = el('div', '', m[0] + ' '); d.append(el('b', '', m[1])); meta.append(d);
-    });
-    var pb = el('button', 'phonesbtn');
-    pb.append(el('span', '', u.phones + (u.phones === 1 ? ' phone' : ' phones')), el('span', 'arr', '▾'));
-    pb.onclick = function () { openIds[u.id] = !openIds[u.id]; card.classList.toggle('open'); };
-    var acts = el('div', 'acts');
-    if (!u.self) {
-      if (u.status === 'pending') { var a = el('button', 'ok', 'Approve'); a.onclick = function () { act('/admin/approve', { id: u.id }, 'Approved'); }; acts.append(a); }
-      if (u.status === 'banned') { var b = el('button', 'unban', 'Unban'); b.onclick = function () { act('/admin/unban', { id: u.id }, 'Unbanned'); }; acts.append(b); }
-      else { var c = el('button', 'ban', 'Ban'); c.onclick = function () {
-        var reason = prompt('Reason shown to ' + (u.name || u.email) + ':'); if (reason === null) return;
-        act('/admin/ban', { id: u.id, reason: reason }, 'Banned'); }; acts.append(c); }
-    }
-    row.append(av, who, meta, pb, acts);
-    var ph = el('div', 'phones');
-    var phones = u.sessions.filter(function (x) { return !x.admin; });
-    if (!phones.length) ph.append(el('div', 'empty', 'No phone is signed in.'));
-    phones.forEach(function (x) {
-      var p = el('div', 'phone'), d = el('div', 'd', x.device || 'Unknown phone');
-      if (x.last_used && Date.now() - x.last_used > 30 * 86400000) d.append(el('span', 'tag stale', 'not used 30+ days'));
-      var c1 = el('div', 'c'); c1.append(el('small', '', 'Signed in'), document.createTextNode(date(x.created_at)));
-      var c2 = el('div', ''); c2.append(el('small', '', 'Last used'), document.createTextNode(x.last_used ? ago(x.last_used) : 'not since 22 Nov'));
-      var c3 = el('div', 'c'); c3.append(el('small', '', 'Sign-in ends'), document.createTextNode(date(x.expires_at)));
-      var out = el('button', 'mini', 'Sign out');
-      out.onclick = function () {
-        if (confirm('Sign out "' + (x.device || 'this phone') + '" for ' + (u.name || u.email) + '? JARX on that phone asks them to sign in again.'))
-          act('/admin/signout-phones', { sid: x.sid }, 'Phone signed out');
-      };
-      p.append(d, c1, c2, c3, out); ph.append(p);
-    });
-    if (phones.length > 1) {
-      var f = el('div', 'foot'), all = el('button', 'mini', 'Sign out all phones');
-      f.append(el('span', '', 'Phones count by name; a phone signing in again replaces its old sign-in.'), all);
-      all.onclick = function () {
-        if (confirm('Sign out all ' + phones.length + ' phones of ' + (u.name || u.email) + '?'))
-          act('/admin/signout-phones', { id: u.id }, 'All phones signed out');
-      };
-      ph.append(f);
-    }
-    card.append(row, ph); list.append(card);
-  });
-}
-$('q').oninput = render;
-document.querySelectorAll('.chip').forEach(function (c) {
-  c.onclick = function () {
-    document.querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); });
-    c.classList.add('on'); filter = c.dataset.f; render();
-  };
-});
-$('reload').onclick = function () { load().then(function () { toast('Up to date'); }); };
-load();
-</script>
-</body></html>`;
+</script></body></html>`;
 }
 
 // No framing by other sites, scripts only from here and Google's sign-in.
@@ -646,7 +519,8 @@ const PAGE_HEADERS = {
   'content-security-policy': [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client",
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://fonts.googleapis.com",
+    'font-src https://fonts.gstatic.com',
     'frame-src https://accounts.google.com/gsi/',
     "connect-src 'self' https://accounts.google.com/gsi/",
     'img-src https: data:',
@@ -719,6 +593,18 @@ the server does not store chats. It only counts messages per day (for the daily 
 and keeps replies you report, so the owner can check them. To tag songs with moods,
 JARX also sends song titles, artists and albums (nothing about you); those tags are
 shared by everyone.</p>
+
+<h2>Song gifts</h2>
+<p>When you gift a song (Christmas), the server keeps the song's details, your note and your
+first name, so whoever opens the link can see who it's from. Anyone signed in to JARX with
+the link can open it. Gifts are deleted after 60 days, or when you delete your account.</p>
+
+<h2>Playback health</h2>
+<p>From version 2.3.4, JARX sends the server, once an hour, how many songs played and how
+many failed to play, per music source and plugin version, with the kind of error (for
+example "timeout"). No song names and nothing about what you listen to. It is linked to
+your account only to count how many phones have a problem, and deleted after 30 days.
+If a source starts failing for many people, the owner gets an alert to fix it fast.</p>
 
 <h2>Report a problem</h2>
 <p>When you send a problem from Settings › Report a problem, the server keeps what you

@@ -11,6 +11,7 @@ import 'package:Bloomee/screens/widgets/media_metadata_links.dart';
 import 'package:Bloomee/screens/widgets/marquee_overflow.dart';
 import 'package:Bloomee/screens/widgets/remote_widgets.dart';
 import 'package:Bloomee/services/remote_control.dart';
+import 'package:Bloomee/services/jam.dart';
 import 'package:Bloomee/utils/load_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -389,19 +390,36 @@ class _TrackInfo extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 2),
-        MarqueeOverflow(
-          key: ValueKey('meta-${song.id}'),
-          child: TrackMetadataLinks(
-            track: song,
-            style: TextStyle(
-              fontFamily: 'Unageo',
-              fontWeight: FontWeight.w600,
-              fontSize: 11.5,
-              color: Colors.white.withValues(alpha: 0.55),
-              letterSpacing: 0.1,
-            ),
-            maxLines: 1,
-          ),
+        // In a Jam: "● Jam with Didi" instead of the artist.
+        ValueListenableBuilder<List<JamMember>>(
+          valueListenable: JamSession.instance.members,
+          builder: (context, members, _) => JamSession.instance.code.value !=
+                  null
+              ? Text(
+                  members.length < 2
+                      ? '● In a Jam · waiting for friends'
+                      : '● Jam with ${members.skip(1).map((m) => m.name).join(', ')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontFamily: 'Unageo',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5,
+                      color: Default_Theme.accentColor1light))
+              : MarqueeOverflow(
+                  key: ValueKey('meta-${song.id}'),
+                  child: TrackMetadataLinks(
+                    track: song,
+                    style: TextStyle(
+                      fontFamily: 'Unageo',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11.5,
+                      color: Colors.white.withValues(alpha: 0.55),
+                      letterSpacing: 0.1,
+                    ),
+                    maxLines: 1,
+                  ),
+                ),
         ),
       ],
     );

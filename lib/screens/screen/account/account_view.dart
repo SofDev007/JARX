@@ -4,6 +4,8 @@ import 'package:Bloomee/services/account/spaces.dart';
 import 'package:Bloomee/services/account/sync.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/services/account/account.dart';
+import 'package:Bloomee/screens/widgets/birthday/birthday_sheet.dart';
+import 'package:Bloomee/services/birthday/birthday.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -68,6 +70,17 @@ class AccountView extends StatelessWidget {
                   }
                 },
               ),
+            ),
+          ),
+          ValueListenableBuilder<DateTime?>(
+            valueListenable: Birthday.date,
+            builder: (context, b, _) => _Tile(
+              icon: Icons.cake_rounded,
+              title: 'Birthday',
+              subtitle: b == null
+                  ? 'Add it and JARX will wish you on the day.'
+                  : '${birthdayLabel(b)}. Tap to change or remove.',
+              onTap: () => showBirthdaySheet(context),
             ),
           ),
           _Tile(

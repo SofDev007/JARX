@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:developer';
 
+import 'package:Bloomee/screens/widgets/christmas/santa_hat.dart';
 import 'package:Bloomee/screens/widgets/jarx_intro/jarx_intro_painter.dart';
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -76,6 +78,7 @@ class _JarxLaunchState extends State<JarxLaunch> with TickerProviderStateMixin {
   bool _showApp = false;
   bool _introGone = false;
   bool _started = false;
+  bool _hat = false;
   final List<FrameTiming> _timings = [];
 
   void _collectTimings(List<FrameTiming> t) => _timings.addAll(t);
@@ -87,6 +90,10 @@ class _JarxLaunchState extends State<JarxLaunch> with TickerProviderStateMixin {
       SchedulerBinding.instance.addTimingsCallback(_collectTimings);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _startInit());
+    // Christmas: a Santa hat drops onto the mark at the end of the intro.
+    RewindFlag.christmasAtLaunch().then((on) {
+      if (on && mounted) setState(() => _hat = true);
+    });
     _fade.addStatusListener((s) {
       if (s != AnimationStatus.completed) return;
       setState(() => _introGone = true);
@@ -162,6 +169,7 @@ class _JarxLaunchState extends State<JarxLaunch> with TickerProviderStateMixin {
       child: CustomPaint(
         size: Size.infinite,
         painter: JarxIntroPainter(text: _text, progress: _intro),
+        foregroundPainter: _hat ? _LaunchHatPainter(_intro) : null,
         child: _initError == null
             ? null
             : Align(
@@ -196,4 +204,32 @@ class _JarxLaunchState extends State<JarxLaunch> with TickerProviderStateMixin {
       ],
     );
   }
+}
+
+/// The Santa hat dropping onto the J's top-right corner (design frame of
+/// [JarxIntroPainter]: 1080x1920, mark at (540, 790), 5 px a unit).
+class _LaunchHatPainter extends CustomPainter {
+  _LaunchHatPainter(this.progress) : super(repaint: progress);
+  final Animation<double> progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sec = progress.value * kJarxIntroDuration.inMilliseconds / 1000;
+    final p = ((sec - 1.9) / 0.6).clamp(0.0, 1.0);
+    if (p <= 0) return;
+    // Falls from above, with a small bounce at the end.
+    final drop = 1 - Curves.bounceOut.transform(p);
+    final k = (size.width / 1080) < (size.height / 1920)
+        ? size.width / 1080
+        : size.height / 1920;
+    canvas.save();
+    canvas.translate((size.width - 1080 * k) / 2, (size.height - 1920 * k) / 2);
+    canvas.scale(k);
+    // Corner of the J: unit (88, 38) -> (540 + 28*5, 790 - 22*5).
+    paintSantaHat(canvas, Offset(668, 668 - drop * 700), 150, tilt: -0.45);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LaunchHatPainter old) => false;
 }

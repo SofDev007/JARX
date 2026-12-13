@@ -9,6 +9,7 @@ library recommendation_ranker;
 import 'dart:math' as math;
 
 import 'package:Bloomee/core/models/track_signal.dart';
+import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/services/meta_resolver/cross_plugin_resolver.dart';
 import 'package:Bloomee/services/recommendations/song_card.dart';
 import 'package:Bloomee/services/recommendations/taste_model.dart';
@@ -362,6 +363,13 @@ class RecommendationRanker {
     DateTime? now,
   }) {
     final at = now ?? DateTime.now();
+    // A song is followed by songs, a video (comedy, vlog, podcast) by
+    // videos: never mixed.
+    final kind = MediaKinds.of(seed);
+    candidates = [
+      for (final c in candidates)
+        if (MediaKinds.of(c.track) == kind) c
+    ];
     double w(String part) =>
         taste.model?.weight(part) ?? TasteModel.prior[part]!;
     final seedKey = songKey(seed);

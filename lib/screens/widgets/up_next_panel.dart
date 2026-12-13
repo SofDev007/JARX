@@ -9,6 +9,7 @@ import 'package:Bloomee/core/adapters/track_adapter.dart';
 import 'package:Bloomee/l10n/app_localizations.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/services/recommendations/recommendation_ranker.dart';
+import 'package:Bloomee/services/jam.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:Bloomee/screens/widgets/animated_list_item.dart';
 import 'package:flutter/material.dart';
@@ -331,7 +332,13 @@ class _CompactHeader extends StatelessWidget {
               color: Default_Theme.primaryColor2.withValues(alpha: 0.8),
               size: 18),
           const SizedBox(width: 8),
-          Text(l10n.upNextTitle, style: _UpNextStyles.headerTextStyle),
+          // In a Jam it's everyone's list: the Jam Queue.
+          ValueListenableBuilder<JamStatus>(
+            valueListenable: JamSession.instance.status,
+            builder: (context, s, _) => Text(
+                s == JamStatus.inJam ? 'Jam Queue' : l10n.upNextTitle,
+                style: _UpNextStyles.headerTextStyle),
+          ),
           const SizedBox(width: 6),
           AnimatedRotation(
             turns: isExpanded ? 0.5 : 0,

@@ -16,7 +16,10 @@ import 'package:Bloomee/core/constants/route_paths.dart';
 import 'package:Bloomee/core/models/exported.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/l10n/app_localizations.dart';
+import 'package:Bloomee/plugins/utils/media_id.dart' show isLocalMediaId;
+import 'package:Bloomee/screens/widgets/christmas/gift.dart';
 import 'package:Bloomee/screens/widgets/never_suggest_button.dart';
+import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/screens/widgets/smart_replace_dialog.dart';
 import 'package:Bloomee/screens/widgets/song_tile.dart';
@@ -310,6 +313,17 @@ class _TrackOptionsBottomSheet extends StatelessWidget {
                               );
                             },
                           ),
+                          // Christmas (admin switch): wrap it for a friend.
+                          if (RewindFlag.christmas.value &&
+                              !isLocalMediaId(song.id))
+                            _CompactTile(
+                              icon: MingCute.gift_line,
+                              title: 'Gift this song 🎁',
+                              onTap: (ctx) {
+                                Navigator.pop(ctx);
+                                showGiftSheet(parentContext, song);
+                              },
+                            ),
                           _CompactTile(
                             icon: MingCute.share_forward_line,
                             title: l10n.menuShare,
