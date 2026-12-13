@@ -861,7 +861,9 @@ class _JarvixSliceState extends State<JarvixSlice>
               onPointerMove: (e) => world.move(e.localPosition),
               onPointerUp: (_) => world.up(),
               onPointerCancel: (_) => world.up(),
-              child: Stack(children: [
+              // Scaffold bodies are loosely sized: without expand the Stack
+              // shrank to its top bar (black screen, strip under the notch).
+              child: Stack(fit: StackFit.expand, children: [
                 Positioned.fill(
                   child: RepaintBoundary(
                     child: CustomPaint(
@@ -891,7 +893,10 @@ class _JarvixSliceState extends State<JarvixSlice>
                       ),
                   ]),
                 ),
-                SafeArea(
+                Positioned(
+                  top: top,
+                  left: 0,
+                  right: 0,
                   child: Row(children: [
                     IconButton(
                       icon: const Icon(Icons.close_rounded, color: Colors.white70),

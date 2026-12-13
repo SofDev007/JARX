@@ -1,7 +1,9 @@
 # JARX: what has been done so far
 
-Last updated 14 Dec 2026. Android 2.4.6+65 (Arcade, Jarvix Slice,
-signature) is built (`jarx_android_v2.4.6+65_arm64-v8a.apk`, SHA-256 a3c91bfc…, installed on the owner's realme 5 Pro 14 Dec 03:38, starts with no crash; phone checks pending). 2.4.5+64 is on GitHub as a pre-release (with 62
+Last updated 14 Dec 2026. Android 2.4.7+66 (Arcade, Jarvix Slice,
+signature) is built (`jarx_android_v2.4.7+66_arm64-v8a.apk`, SHA-256
+f406b72b…). 2.4.6+65 was installed on the owner's phone and showed a black
+Slice screen; 66 fixes it. 2.4.5+64 is on GitHub as a pre-release (with 62
 and 63).
 Latest full release is still 2.3.3+59. Keep 64 a pre-release until told.
 
@@ -188,6 +190,14 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
+
+## 2.4.7+66: Slice black-screen fix (14 Dec 2026)
+
+On the phone, 65's Slice showed only a strip at the top: the game Stack sat
+in a loosely sized Scaffold body and shrank to its top bar, so the sky and
+game were missing and the bottom now-playing strip ended up under the notch.
+Fix: `Stack(fit: StackFit.expand)` and the close/sound row positioned below
+the status bar.
 
 ## 2.4.6+65: Jarvix Arcade, Jarvix Slice, developer signature (14 Dec 2026)
 
