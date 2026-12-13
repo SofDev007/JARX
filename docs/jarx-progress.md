@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 13 Dec 2026 (2.3.4+62 final APK built: jarx_android_v2.3.4+62_arm64-v8a.apk; server deployed; not released).
+Last updated: 13 Dec 2026 (2.4.4+63 in progress: YouTube playback fixes phone-verified; Christmas round next. 62 built, not released).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -185,6 +185,35 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
+
+## 2.4.4+63: YouTube playback fixes (13 Dec 2026, Christmas round still to come)
+
+Version 2.4.4+63 (set by the owner). Already on the branch, phone-verified
+13 Dec with a test APK of 63 (no Christmas round yet):
+
+- **SSRF guard** (0b77c17, 9161db1): a plugin's HLS playlist can't point the
+  song cache's local server at the phone or the home network; pieces must
+  come from the playlist's own site, redirects checked.
+- **Video with no sound** (0eb28f6): one stalled YouTube piece left the song
+  "loading" at 0:00 for ever while the muted video played on. Each piece now
+  has 8 s and 3 tries; the video waits while the song loads or buffers.
+- **Long videos never started** (20c8b37, cdbb4f3): the song cache joined
+  every HLS piece before playing; a 51-minute video (586 pieces) took longer
+  than mpv's 15 s wait and the app grew to ~925 MB. Now the pieces are served
+  as a Matroska file built on the fly (`lib/services/player/hls_mkv.dart`):
+  fixed slot per piece sized from the playlist, Void padding, Cues at the end,
+  so the length is exact and a seek jumps straight to its piece. Playlists
+  with nonsense piece lengths are refused. A song played to the end is still
+  kept in the song cache (as plain AAC).
+- Phone check: "Delhi Food Hunt" (51:44) played in ~3 s with video and sound,
+  seek to 40:00 in ~1 s, memory 346 MB (was 925); "Laila Se Badla Leliya"
+  (25:39) past 1 min, seek to 12:50 and back to 3:20.
+
+Still to do for 63: the Christmas fix round (C1-C8: edge lighting, one
+sliding Rewind/Christmas card, fairy lights, snow only on Home/Search/Library,
+gift sheet button, shake tip and snow pile-up, logo hat, card text by date),
+the Rewind minimum (5 h / 20 songs, to confirm). Before releasing: upload
+plugins ytmusic v7 + ytvideo v8 with the APK.
 
 ## How phone control works (54)
 
