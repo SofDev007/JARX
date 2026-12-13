@@ -1,6 +1,6 @@
 # JARX: what has been done so far
 
-Last updated: 14 Dec 2026 (2.4.4+63 built: YouTube playback fixes + Christmas round; not installed or released yet. 62 built, not released).
+Last updated: 14 Dec 2026 (2.4.4+63 DONE: YouTube playback fixes + Christmas round + Rewind 2026, installed on the owner's phone and signed off 14 Dec; not pushed or released yet. 62 built, not released).
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -187,6 +187,10 @@ Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
 
 ## 2.4.4+63: YouTube playback fixes + Christmas round (13-14 Dec 2026)
+
+**Status: done.** Installed on the owner's phone 14 Dec (commit 80b76e8,
+APK sha 9482d1c0) and signed off by the owner ("63 is done and dusted").
+Not pushed or released yet; release planned 21-25 Dec with Rewind.
 
 Version 2.4.4+63 (set by the owner). Already on the branch, phone-verified
 13 Dec with a test APK of 63 (no Christmas round yet):
