@@ -74,6 +74,12 @@ class HlsMkv {
       }
     }
     if (urls.isEmpty) throw HttpException('empty playlist', uri: playlist);
+    // A playlist is the plugin's word: a length that isn't a sane number
+    // would make huge slots (or none), so such a playlist is refused.
+    if (urls.length > maxPieces ||
+        durs.any((d) => !d.isFinite || d <= 0 || d > maxPieceSeconds)) {
+      throw HttpException('bad playlist', uri: playlist);
+    }
     final bad = urls.where((u) => !hlsPieceAllowed(u, playlist));
     if (bad.isNotEmpty) throw HttpException('piece not allowed', uri: bad.first);
 
@@ -99,7 +105,8 @@ class HlsMkv {
     // bytes. ponytail: a piece far louder than the first (over 1.5x) loses
     // its last frames; measure more pieces first if that is ever heard.
     final firstBytes = frames.fold<int>(0, (s, f) => s + f.data.length + 9);
-    final perSecond = max(firstBytes / max(durs[0], 0.5), 2000.0) * 1.5;
+    final perSecond =
+        (firstBytes / max(durs[0], 0.5)).clamp(2000.0, maxBytesPerSecond) * 1.5;
     final slots = [for (final d in durs) (d * perSecond).ceil() + 256];
     final starts = <double>[0];
     for (final d in durs) {
@@ -263,10 +270,18 @@ class HlsMkv {
         }
         return Uint8List.fromList([..._cluster0, ..._size(body.length), ...body]);
       }
+      if (keep == 0) throw StateError('piece $k has no room in its slot');
       keep--; // ponytail: too big for its slot, see the slot sizes above
     }
   }
 }
+
+/// Limits on what a playlist may ask for: 20 000 pieces of up to 60 s
+/// (over 300 hours), at up to 64 KB/s (AAC tops out near 40 KB/s). A slot is
+/// then at most ~6 MB.
+const maxPieces = 20000;
+const maxPieceSeconds = 60.0;
+const maxBytesPerSecond = 64000.0;
 
 class AdtsFrame {
   AdtsFrame(this.header, this.data);

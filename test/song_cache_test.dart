@@ -62,6 +62,12 @@ void main() {
         await req.response.close();
         return;
       }
+      if (req.uri.path.startsWith('/len/')) {
+        // A playlist with a nonsense piece length (e.g. inf, -1, NaN, 1e9).
+        req.response.write('#EXTM3U\n#EXTINF:${req.uri.pathSegments.last},\np/0\n#EXT-X-ENDLIST\n');
+        await req.response.close();
+        return;
+      }
       if (req.uri.path == '/bad.m3u8') {
         req.response.write('#EXTM3U\nhop\np/0\n#EXT-X-ENDLIST\n');
         await req.response.close();
@@ -270,6 +276,15 @@ void main() {
       await mkv.read(0, mkv.total - 1).drain<void>();
       expect(await mkv.adts(), aac);
       expect(stalls, 2);
+      c.close(force: true);
+    });
+
+    test('a playlist with nonsense piece lengths is refused', () async {
+      final c = HttpClient();
+      for (final len in ['inf', '-1', 'NaN', '0', '1e9']) {
+        await expectLater(HlsMkv.open(c, up('len/$len')),
+            throwsA(isA<HttpException>()), reason: len);
+      }
       c.close(force: true);
     });
 
