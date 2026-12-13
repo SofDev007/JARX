@@ -14,7 +14,10 @@ void main() {
   final seen = <String?>[];
   final pieces = [song.sublist(0, 70000), song.sublist(70000, 150000), song.sublist(150000)];
 
+  var stalls = 0;
+
   setUp(() async {
+    stalls = 0;
     seen.clear();
     dir = await Directory.systemTemp.createTemp('songcache');
     source = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -49,6 +52,18 @@ void main() {
       if (req.uri.path == '/hop') {
         req.response.statusCode = HttpStatus.found;
         req.response.headers.set('location', 'http://192.168.1.1/admin');
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/slow.m3u8') {
+        req.response.write('#EXTM3U\np/0\nstall\np/2\n#EXT-X-ENDLIST\n');
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/stall') {
+        // Hangs the first time (a stuck YouTube piece), fine after.
+        if (stalls++ == 0) return;
+        req.response.add(pieces[1]);
         await req.response.close();
         return;
       }
@@ -209,6 +224,16 @@ void main() {
       expect(ok('http://192.168.1.1/admin'), isFalse);
       expect(ok('http://[::ffff:127.0.0.1]/x'), isFalse);
       expect(ok('file:///etc/passwd'), isFalse);
+    });
+
+    test('a piece that stalls is asked for again, not waited on for ever',
+        () async {
+      final c = HttpClient();
+      final bytes = await fetchHlsSong(c, up('slow.m3u8'),
+          pieceTimeout: const Duration(milliseconds: 300));
+      c.close(force: true);
+      expect(bytes, song);
+      expect(stalls, 2);
     });
 
     test('a piece that redirects off the site fails the song', () async {

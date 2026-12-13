@@ -445,7 +445,12 @@ class _MiniVideoState extends State<MiniVideo> {
     final c = _c;
     if (!mounted || c == null || !c.value.isInitialized) return;
     final engine = _engine;
-    final play = engine.playing && _shown;
+    // Still loading (or stuck buffering) means no sound yet: the picture
+    // waits instead of running silently.
+    final play = engine.playing &&
+        _shown &&
+        engine.state != EngineState.loading &&
+        engine.state != EngineState.buffering;
     if (play != c.value.isPlaying) play ? c.play() : c.pause();
     _keepScreenOn(play);
     if (!play || c.value.isBuffering || DateTime.now().isBefore(_settleUntil)) {

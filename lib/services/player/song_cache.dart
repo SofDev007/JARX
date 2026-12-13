@@ -297,18 +297,25 @@ class _Link {
 /// The HLS media playlist at [playlist] as one file: every piece fetched,
 /// [parallel] at a time, two tries each, joined in order.
 Future<List<int>> fetchHlsSong(HttpClient client, Uri playlist,
-    {int parallel = 12}) async {
+    {int parallel = 12,
+    Duration pieceTimeout = const Duration(seconds: 8)}) async {
+  // A piece is ~100 KB: one that stalls is asked for again instead of
+  // leaving the song "loading" at 0:00 for ever (the 13 Dec silent video).
+  Future<List<int>> once(Uri u) async {
+    final r = await _getChecked(client, u, playlist);
+    if (r.statusCode != HttpStatus.ok) {
+      await r.drain<void>();
+      throw HttpException('HTTP ${r.statusCode}', uri: u);
+    }
+    return (await r.toList()).expand((c) => c).toList();
+  }
+
   Future<List<int>> get(Uri u) async {
     for (var attempt = 1;; attempt++) {
       try {
-        var r = await _getChecked(client, u, playlist);
-        if (r.statusCode != HttpStatus.ok) {
-          await r.drain<void>();
-          throw HttpException('HTTP ${r.statusCode}', uri: u);
-        }
-        return (await r.toList()).expand((c) => c).toList();
+        return await once(u).timeout(pieceTimeout);
       } catch (_) {
-        if (attempt == 2) rethrow;
+        if (attempt == 3) rethrow;
       }
     }
   }
