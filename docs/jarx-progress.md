@@ -1,8 +1,8 @@
 # JARX: what has been done so far
 
-Last updated 14 Dec 2026. Android 2.4.5+64 is approved and finalized locally.
-The official APK matches the one tested on the owner's realme 5 Pro.
-GitHub publication is pending.
+Last updated 14 Dec 2026. Android 2.4.5+64 is approved, installed on the
+owner's realme 5 Pro and on GitHub as a pre-release (with 62 and 63).
+Latest full release is still 2.3.3+59. Keep 64 a pre-release until told.
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -18,7 +18,7 @@ Where things live:
   server fix (2d997b5).
 - APKs: `D:\VSC Practise\jarx-releases\` (signed with key `2ca44331`, backup
   in `jarx-releases/signing-backup`).
-- Releases: GitHub `Jaiswal-audio`, tag `v<version>+<build>`. Users update
+- Releases: GitHub `SofDev007/JARX` (was `Jaiswal-audio`), tag `v<version>+<build>`. Users update
   through the in-app updater.
 
 ## Builds 1–34: from Bloomee to JARX
@@ -187,6 +187,39 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
+
+## 14 Dec 2026: 62, 63, 64 on GitHub; Arcade and signature designs
+
+**Releases**
+- Left out of commits: machine-specific `.vscode/` settings and the
+  Cloudflare cache in `.wrangler/`.
+- 64's notes carry `<!-- jarx:required -->` (a52fe5e). Notes for 62-64
+  follow the usual format (34ad892).
+- APK signatures and SHA-256 checksums checked, playback plugins checked.
+  `worktree-build54-remote` pushed (34ad892).
+- v2.3.4+62, v2.4.4+63 and v2.4.5+64 published. 64 was first Latest and
+  compulsory, then switched to a pre-release because more work is planned.
+  All three are pre-releases, so the in-app updater still offers 59 and the
+  required marker on 64 does nothing yet.
+- Plugins ytmusic v7 and ytvideo v8 are live on the jarx-plugins feed
+  (uploaded 13 Dec).
+
+**Jarvix Arcade (design only, mobile only)**
+Long-press the Jarvix blob → Arcade → Jarvix Hop or Jarvix Slice. Slice
+(from Originkit `Slice_blade for mobile app.txt`): slice musical notes,
+vinyl records and JARX letters; red hazards; three lives; combos; high
+scores; mood-based swipe trails; pixel-art backgrounds; music keeps playing;
+Jarvix reactions and funny game-over lines; J-A-R-X bonus combo; golden AJ
+Easter egg.
+
+**Developer signature (design only)**
+An animated "Arnav Jaiswal" signature under the developer photo carousel on
+About (from Originkit `signature - mob+windows.txt`). It writes itself when
+it comes into view, replays on tap or click, warm ivory with a soft glow,
+on phone and Windows.
+
+Previews: `JARX-concepts/01-Arcade.png`, `02-Signature.png` and
+`Signature.html` (main checkout, not in git). No Flutter code for either yet.
 
 ## 2.4.5+64 shake tip fix and phone approval (14 Dec 2026)
 
