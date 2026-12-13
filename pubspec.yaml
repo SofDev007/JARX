@@ -3,7 +3,7 @@ description: An Open source Free Music Player.
 
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
-version: 2.4.5+64
+version: 2.4.6+65
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -144,6 +144,7 @@ flutter:
     - assets/images/about/
     - assets/faq/
     - assets/rewind/
+    - assets/licenses/
     
   fonts:
     - family: Unageo

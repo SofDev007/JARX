@@ -12,6 +12,7 @@ import 'package:Bloomee/screens/screen/offline_screen.dart';
 import 'package:Bloomee/screens/screen/local_music_screen.dart';
 import 'package:Bloomee/screens/screen/search_screen.dart';
 import 'package:Bloomee/screens/screen/chart/chart_view.dart';
+import 'package:Bloomee/screens/screen/arcade_screen.dart';
 
 /// Canonical app router configuration.
 ///
@@ -41,6 +42,10 @@ class AppRouter {
                   builder: (context, state) =>
                       const TabTop(tab: 0, child: ExploreScreen()),
                   routes: [
+                    GoRoute(
+                        name: RoutePaths.arcadeScreen,
+                        path: RoutePaths.arcadeScreen,
+                        builder: (context, state) => const ArcadeScreen()),
                     GoRoute(
                         name: RoutePaths.chartScreen,
                         path: 'ChartScreen',

@@ -16,6 +16,7 @@ import 'package:Bloomee/plugins/utils/media_id.dart' show isLocalMediaId;
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/account/sync_log.dart';
 import 'package:Bloomee/services/account/sync_merge.dart';
+import 'package:Bloomee/services/arcade_scores.dart';
 import 'package:Bloomee/services/db/dao/history_dao.dart';
 import 'package:Bloomee/services/db/dao/playlist_dao.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
@@ -201,6 +202,11 @@ class Sync with WidgetsBindingObserver {
     } else if (localTaste != null) {
       _offer(up, 'taste', localTaste, now);
     }
+
+    // Arcade best scores: the higher one wins, per game.
+    final remoteArcade = dataOf('arcade');
+    if (remoteArcade is Map) await ArcadeScores.adopt(remoteArcade);
+    _offer(up, 'arcade', await ArcadeScores.toJson(), now);
 
     // Listening time: this phone's own row; the others' are kept for totals.
     final mine = 'listening:${await Account.deviceId()}';

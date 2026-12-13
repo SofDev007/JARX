@@ -1,7 +1,8 @@
 # JARX: what has been done so far
 
-Last updated 14 Dec 2026. Android 2.4.5+64 is approved, installed on the
-owner's realme 5 Pro and on GitHub as a pre-release (with 62 and 63).
+Last updated 14 Dec 2026. Android 2.4.6+65 (Arcade, Jarvix Slice,
+signature) is built (`jarx_android_v2.4.6+65_arm64-v8a.apk`, SHA-256 a3c91bfc…, not installed). 2.4.5+64 is installed on the owner's realme 5 Pro and
+on GitHub as a pre-release (with 62 and 63).
 Latest full release is still 2.3.3+59. Keep 64 a pre-release until told.
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
@@ -187,6 +188,41 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
+
+## 2.4.6+65: Jarvix Arcade, Jarvix Slice, developer signature (14 Dec 2026)
+
+Built from the approved previews in `jarx-releases/mockups/build65/`.
+
+- **Arcade**: on phones the Jarvix hold menu's "Jarvix Hop" is now
+  "Arcade" (NEW chip until opened; desktops keep "Jarvix Hop"). It opens
+  `/Explore/Arcade` (`arcade_screen.dart`), a page inside the tabs, so the
+  mini player stays. Both games show their best score, and a chip turns the
+  shared game sounds on or off.
+- **Jarvix Slice** (`jarvix_slice.dart`, logic in `SliceWorld`): swipe
+  through vinyls made from the user's own covers (history + Liked; the song
+  on air is added and comes round often), pixel notes, J-A-R-X letters and
+  a rare golden AJ. The song on air scores x2; J-A-R-X in order gives +20
+  (a wrong letter does not advance); combos count up within 0.45 s. A red
+  AD costs one of three mini-Jarvix lives and the combo; anything missed
+  costs nothing. The trail and pixel sky take the mood colours. Jarvix
+  reacts in a bubble; game over shows a roast, covers cut, best combo and
+  JARX bonus, then Play again or Arcade. A now-playing strip with
+  play/pause sits at the bottom. Raw pointer input, so fast flicks are cut
+  as segments.
+- **Best scores synced**: `ArcadeScores` keeps Hop's and Slice's best and
+  syncs them as the new account kind `arcade` (higher score wins). Server:
+  `KIND` now allows `arcade` (test added). Until that server is deployed the
+  server skips the kind and scores stay on the phone.
+- **Signature** (`dev_signature.dart`, data in `signature_data.dart`): "Arnav
+  Jaiswal" in the Mrs Saint Delafield letterforms, written along each
+  letter's centre line (Originkit/Componentry strokes) in ivory with a peach
+  pen tip, 3 s, once it is on screen; tap or click replays; "Tap to sign
+  again" shows once; reduced motion shows it finished. "DEVELOPER · JARX"
+  sits under it. Licences (OFL, MIT) in `assets/licenses/`, registered in
+  `main()`.
+- Tests: `jarvix_slice_test`, `dev_signature_test`, server test for
+  `arcade`. Full suite: 391 pass, only the known legacy_migration
+  (libisar) failure.
 
 ## 14 Dec 2026: 62, 63, 64 on GitHub; Arcade and signature designs
 

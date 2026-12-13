@@ -3,13 +3,18 @@
 // while Saathi thinks, and greys out with closed eyes when offline.
 // [SaathiBlobHost] floats it above the mini player on Home and Library.
 
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:Bloomee/screens/widgets/tip_overlay.dart';
 import 'package:Bloomee/blocs/internet_connectivity/cubit/connectivity_cubit.dart';
 import 'package:Bloomee/blocs/mini_player/mini_player_cubit.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
+import 'package:Bloomee/core/constants/route_paths.dart';
+import 'package:Bloomee/screens/screen/arcade_screen.dart';
 import 'package:Bloomee/screens/screen/jarvix_hop.dart';
+import 'package:Bloomee/services/db/dao/settings_dao.dart';
+import 'package:Bloomee/services/db/db_provider.dart';
 import 'package:Bloomee/screens/screen/saathi_chat.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/services/account/account.dart';
@@ -253,11 +258,18 @@ class _SaathiBlobHostState extends State<SaathiBlobHost>
   Offset _holdFrom = Offset.zero;
   final _blobKey = GlobalKey();
 
+  /// The Arcade (phones only) has a NEW chip until it is opened once.
+  static final _phone = Platform.isAndroid || Platform.isIOS;
+  bool _arcadeSeen = true;
+
   @override
   void initState() {
     super.initState();
     Saathi.instance.load();
     MoodTags.playing(context.read<MiniPlayerCubit>().state.track);
+    SettingsDAO(DBProvider.db)
+        .getSettingBool(ArcadeScreen.seenKey)
+        .then((v) => _arcadeSeen = v ?? false);
   }
 
   bool get _onTabRoot {
@@ -332,7 +344,8 @@ class _SaathiBlobHostState extends State<SaathiBlobHost>
               child: ScaleTransition(
                 scale: grow,
                 alignment: Alignment(onLeft ? -1 : 1, above ? 1 : -1),
-                child: _HoldMenu(onPick: _pick),
+                child: _HoldMenu(
+                    onPick: _pick, arcade: _phone, arcadeNew: !_arcadeSeen),
               ),
             ),
           ),
@@ -359,6 +372,11 @@ class _SaathiBlobHostState extends State<SaathiBlobHost>
     _hideMenu();
     if (pick == 'hop') {
       openJarvixHop(context);
+      return;
+    }
+    if (pick == 'arcade') {
+      _arcadeSeen = true;
+      GoRouter.of(context).pushNamed(RoutePaths.arcadeScreen);
       return;
     }
     await Saathi.instance.nap();
@@ -491,12 +509,16 @@ class _SaathiBlobHostState extends State<SaathiBlobHost>
 }
 
 class _HoldMenu extends StatelessWidget {
-  const _HoldMenu({required this.onPick});
+  const _HoldMenu(
+      {required this.onPick, required this.arcade, required this.arcadeNew});
   final ValueChanged<String> onPick;
+
+  /// Phones get the Arcade (Hop + Slice); desktops keep Hop directly.
+  final bool arcade, arcadeNew;
 
   @override
   Widget build(BuildContext context) {
-    Widget item(String icon, String label, String value) => InkWell(
+    Widget item(String icon, String label, String value, {bool isNew = false}) => InkWell(
           onTap: () => onPick(value),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -508,6 +530,20 @@ class _HoldMenu extends StatelessWidget {
                       color: Colors.white,
                       fontSize: 15,
                       fontWeight: FontWeight.w600)),
+              if (isNew) ...[
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFFF7A29),
+                      borderRadius: BorderRadius.circular(8)),
+                  child: const Text('NEW',
+                      style: TextStyle(
+                          color: Color(0xFF131113),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800)),
+                ),
+              ],
             ]),
           ),
         );
@@ -522,7 +558,10 @@ class _HoldMenu extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             item('💤', 'Nap for today', 'nap'),
-            item('🎮', 'Jarvix Hop', 'hop'),
+            if (arcade)
+              item('🕹️', 'Arcade', 'arcade', isNew: arcadeNew)
+            else
+              item('🎮', 'Jarvix Hop', 'hop'),
           ],
         ),
       ),

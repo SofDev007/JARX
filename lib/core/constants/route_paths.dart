@@ -24,5 +24,6 @@ class RoutePaths {
   static const String importMediaFromPlatforms = "ImportMediaFromPlatforms";
   static const String importProcess = "ImportProcess";
   static const String chartScreen = "ChartScreen";
+  static const String arcadeScreen = "Arcade";
   static const String localMusicScreen = "LocalMusic";
 }
