@@ -4,12 +4,17 @@
 // front one; a drag sticks to the finger, a release snaps with a small
 // bounce, pulling past an end stretches like rubber. It moves on by itself
 // every 30 s until touched. Christmas adds the fairy lights on top, and the
-// candy-cane shake tip floats under the card.
+// candy-cane shake tip floats under the card. On the person's birthday the
+// Birthday page leads (birthday_card.dart); this is also where Home asks for
+// the birthday once (people who were using JARX before 64).
 
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:Bloomee/screens/screen/rewind/rewind_screen.dart' show RewindPage;
+import 'package:Bloomee/screens/widgets/birthday/birthday_card.dart';
+import 'package:Bloomee/screens/widgets/birthday/birthday_sheet.dart';
+import 'package:Bloomee/services/birthday/birthday.dart';
 import 'package:Bloomee/screens/widgets/christmas/christmas_card.dart';
 import 'package:Bloomee/screens/widgets/christmas/fairy_lights.dart';
 import 'package:Bloomee/screens/widgets/snowfall.dart';
@@ -18,15 +23,21 @@ import 'package:Bloomee/services/rewind/rewind_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-enum HomePage { rewind, christmas }
+enum HomePage { birthday, rewind, christmas }
 
-/// The card's pages in order. 'auto': Rewind first until 26 Dec, from 27 Dec
-/// (New Year countdown) Christmas / New Year first.
+/// The card's pages in order: the birthday always first. 'auto': Rewind
+/// first until 26 Dec, from 27 Dec (New Year countdown) Christmas / New Year
+/// first.
 List<HomePage> homeCardPages(
-    {required bool rewind, required bool christmas, required String order, required DateTime now}) {
+    {required bool rewind,
+    required bool christmas,
+    required String order,
+    required DateTime now,
+    bool birthday = false}) {
   final newYearTime = !(now.month == 12 && now.day <= 26);
   final christmasFirst = order == 'christmas' || (order == 'auto' && newYearTime);
   return [
+    if (birthday) HomePage.birthday,
     if (christmas && christmasFirst) HomePage.christmas,
     if (rewind) HomePage.rewind,
     if (christmas && !christmasFirst) HomePage.christmas,
@@ -40,10 +51,26 @@ final homeCardKey = GlobalKey();
 class HomeFeatureCard extends StatelessWidget {
   const HomeFeatureCard({super.key});
 
+  static bool _askTried = false;
+
+  /// Once per app start, a few seconds after Home shows: the birthday sheet
+  /// for people who never answered (only when nothing else is on top).
+  static void _maybeAskBirthday(BuildContext context) {
+    if (_askTried) return;
+    _askTried = true;
+    Future.delayed(const Duration(seconds: 4), () async {
+      if (!context.mounted || !await Birthday.shouldAsk() || !context.mounted) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      await showBirthdaySheet(context, fromHome: true);
+    });
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([RewindFlag.year, RewindFlag.christmas, RewindFlag.homeCardOrder]),
+        listenable: Listenable.merge(
+            [RewindFlag.year, RewindFlag.christmas, RewindFlag.homeCardOrder, Birthday.date]),
         builder: (context, _) {
+          _maybeAskBirthday(context);
           final year = RewindFlag.year.value;
           final christmas = RewindFlag.christmas.value;
           if (christmas) {
@@ -57,13 +84,18 @@ class HomeFeatureCard extends StatelessWidget {
                   rewind: year != null && enough.data == true,
                   christmas: christmas,
                   order: RewindFlag.homeCardOrder.value,
-                  now: DateTime.now());
+                  now: DateTime.now(),
+                  birthday: Birthday.isToday);
               if (pages.isEmpty) return const SizedBox.shrink();
               final slider = _StickySlider(
                 key: ValueKey(pages.join()),
                 pages: [
                   for (final p in pages)
-                    p == HomePage.rewind ? RewindPage(year: year!) : const ChristmasPage(),
+                    switch (p) {
+                      HomePage.birthday => const BirthdayPage(),
+                      HomePage.rewind => RewindPage(year: year!),
+                      HomePage.christmas => const ChristmasPage(),
+                    },
                 ],
               );
               if (!christmas) {

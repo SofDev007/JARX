@@ -131,7 +131,14 @@ void main() {
   test('the Rewind window', () {
     expect(rewindYearFor(DateTime(2026, 12, 1)), 2026);
     expect(rewindYearFor(DateTime(2027, 1, 7)), 2026);
-    expect(rewindYearFor(DateTime(2027, 1, 8)), isNull);
+    // 31 Jan by default (owner, 14 Dec 2026); the admin can pick 7 Jan or 28 Feb.
+    expect(rewindYearFor(DateTime(2027, 1, 8)), 2026);
+    expect(rewindYearFor(DateTime(2027, 1, 31)), 2026);
+    expect(rewindYearFor(DateTime(2027, 2, 1)), isNull);
+    expect(rewindYearFor(DateTime(2027, 1, 8), until: 'jan7'), isNull);
+    expect(rewindYearFor(DateTime(2027, 2, 28), until: 'feb28'), 2026);
+    expect(rewindYearFor(DateTime(2027, 3, 1), until: 'feb28'), isNull);
+    expect(rewindYearFor(DateTime(2027, 1, 20), until: 'nonsense'), 2026);
     expect(rewindYearFor(DateTime(2026, 11, 30)), isNull);
   });
 }

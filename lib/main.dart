@@ -1,6 +1,7 @@
 import 'package:Bloomee/services/player/play_health.dart';
 import 'package:Bloomee/services/account/sync.dart';
 import 'package:Bloomee/services/account/account.dart';
+import 'package:Bloomee/services/birthday/birthday.dart';
 import 'package:Bloomee/services/remote_control.dart';
 import 'package:Bloomee/services/media_kind.dart';
 import 'package:Bloomee/services/jam.dart';
@@ -205,6 +206,8 @@ Future<void> _initApp() async {
 
   Account.instance.state.addListener(onAccount);
   await Account.instance.start();
+  // The birthday wish follows the account (alarm at 00:00 on the day).
+  Birthday.start();
   // YouTube categories: songs vs videos for Home and suggestions.
   unawaited(MediaKinds.load());
   // Hourly played/failed totals per source, for the owner's alarms.

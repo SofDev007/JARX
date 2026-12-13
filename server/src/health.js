@@ -22,8 +22,10 @@ export const FLAGS = {
   christmas: ['off', 'me', 'chosen', 'everyone'],
   // Which page of the app's Home card comes first; sent to apps as is.
   homeCardOrder: ['auto', 'rewind', 'christmas'],
+  // The last day phones show Rewind (from 1 Dec); sent to apps as is.
+  rewindUntil: ['jan31', 'jan7', 'feb28'],
 };
-const AS_IS = new Set(['homeCardOrder']);
+const AS_IS = new Set(['homeCardOrder', 'rewindUntil']);
 
 async function flag(env, name) {
   const row = await env.DB.prepare('SELECT value FROM app_flags WHERE name = ?').bind(name).first();

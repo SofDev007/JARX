@@ -1,5 +1,5 @@
-// The first-run flow, right after sign-in: song languages, then at least 3
-// artists. Plugins install in the background meanwhile (no waiting screen
+// The first-run flow, right after sign-in: song languages, at least 3
+// artists, then the birthday (optional). Plugins install in the background meanwhile (no waiting screen
 // unless they're still not done at the end). Home style, "bring your music"
 // and "All set" follow on Home (home_layout_picker.dart).
 
@@ -8,6 +8,8 @@ import 'package:Bloomee/core/di/service_locator.dart';
 import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/l10n/app_localizations.dart';
 import 'package:Bloomee/plugins/services/plugin_repository_service.dart';
+import 'package:Bloomee/screens/widgets/birthday/birthday_sheet.dart';
+import 'package:Bloomee/services/birthday/birthday.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
 import 'package:Bloomee/services/db/db_provider.dart';
 import 'package:Bloomee/services/first_run.dart';
@@ -32,6 +34,8 @@ class _FirstRunFlowState extends State<FirstRunFlow> {
   final _langs = <SongLanguage>{};
   final _artists = <String>[];
   final _search = TextEditingController();
+  bool _skipArtists = false, _saving = false;
+  DateTime _birthday = birthdayWheelStart();
 
   @override
   void initState() {
@@ -67,12 +71,31 @@ class _FirstRunFlowState extends State<FirstRunFlow> {
   }
 
   void _next() {
-    setState(() => _step = 1);
-    _pages.animateToPage(1,
+    setState(() => _step++);
+    _pages.animateToPage(_step,
         duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
   }
 
-  Future<void> _finish({bool skipArtists = false}) async {
+  void _afterArtists({bool skip = false}) {
+    _skipArtists = skip;
+    _next();
+  }
+
+  /// Saved, or not (no connection, still waiting for approval): Home asks
+  /// again later then. Skip counts as asked.
+  Future<void> _birthdayDone({required bool save}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    if (save) {
+      await Birthday.save(_birthday);
+    } else {
+      await Birthday.markAsked();
+    }
+    await _finish();
+  }
+
+  Future<void> _finish() async {
+    final skipArtists = _skipArtists;
     final dao = SettingsDAO(DBProvider.db);
     // What the old welcome screen saved: phone's language, default region.
     await dao.putSettingBool(SettingKeys.autoGetCountry, false);
@@ -101,7 +124,7 @@ class _FirstRunFlowState extends State<FirstRunFlow> {
               child: PageView(
                 controller: _pages,
                 physics: const NeverScrollableScrollPhysics(),
-                children: [_languagesPage(), _artistsPage()],
+                children: [_languagesPage(), _artistsPage(), _birthdayPage()],
               ),
             ),
           ]),
@@ -205,12 +228,23 @@ class _FirstRunFlowState extends State<FirstRunFlow> {
           ),
         ],
       ),
-      primary: n >= 3 ? 'Done' : 'Pick ${3 - n} more',
-      onPrimary: n >= 3 ? _finish : null,
+      primary: n >= 3 ? 'Next' : 'Pick ${3 - n} more',
+      onPrimary: n >= 3 ? _afterArtists : null,
       secondary: 'Skip',
-      onSecondary: () => _finish(skipArtists: true),
+      onSecondary: () => _afterArtists(skip: true),
     );
   }
+
+  Widget _birthdayPage() => _Page(
+        title: "When's your birthday? 🎂",
+        subtitle: 'JARX will wish you on the day.',
+        body: BirthdayWheels(
+            initial: _birthday, onChanged: (d) => _birthday = d),
+        primary: _saving ? 'Saving…' : 'Done',
+        onPrimary: _saving ? null : () => _birthdayDone(save: true),
+        secondary: 'Skip',
+        onSecondary: () => _birthdayDone(save: false),
+      );
 }
 
 class _Page extends StatelessWidget {
@@ -337,7 +371,7 @@ class _Dots extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          for (var i = 0; i < 2; i++)
+          for (var i = 0; i < 3; i++)
             AnimatedContainer(
               duration: const Duration(milliseconds: 300),
               margin: const EdgeInsets.symmetric(horizontal: 4),

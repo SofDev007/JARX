@@ -186,6 +186,33 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
 
+## 2.4.5+64: birthday wish, Rewind until 31 Jan (14 Dec 2026, in progress)
+
+Owner-approved 14 Dec. Also in 64: the admin round + "Message from Boss"
+(Christmas session). Not built yet: the APK is built once from the combined
+branch.
+
+- **Rewind until 31 Jan**: phones show Rewind from 1 Dec to the admin's new
+  switch "Rewind shows until" (31 Jan default, 7 Jan, 28 Feb; server
+  `rewindUntil`, sent as is). Phones on 63 or older still stop on 7 Jan.
+- **Birthday**: asked once (a third first-run page "When's your birthday?",
+  or a one-time sheet on Home for people who already use JARX; "Not now"
+  never asks again), changed or removed in Settings › Account (shows day and
+  month only). Kept on the account: server column `users.birthday`
+  ('YYYY-MM-DD', migration 0004), `PUT /me/birthday`, sent back with `/me`,
+  so every phone of theirs knows it; dropped with the account (and from a
+  ban's bare record).
+- **On the day**: at 00:00 the phone itself shows "Happy birthday, <name>! 🎂"
+  (`BirthdayAlarm.kt`: exact alarm, booked again after reboot, update or clock
+  change; no internet needed; tap opens JARX). The Birthday page (balloons,
+  confetti) leads the Home card, and Jarvix wishes them once that day.
+  29 Feb is wished on 28 Feb in other years. Developer hook:
+  `Birthday.testNotification()` fires the real wish in 60 s.
+- Tests: birthday_test (dates, 29 Feb, card order, saved account), rewind
+  end dates, server (birthday checks, rewindUntil).
+- Before release: run `migrations/0003_admin_round.sql` then
+  `0004_birthday.sql` on the live D1 database, deploy the server (ask first).
+
 ## 2.4.4+63: YouTube playback fixes + Christmas round (13-14 Dec 2026)
 
 **Status: done.** Installed on the owner's phone 14 Dec (commit 80b76e8,

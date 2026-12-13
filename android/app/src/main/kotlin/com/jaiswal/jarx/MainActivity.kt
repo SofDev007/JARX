@@ -72,6 +72,17 @@ class MainActivity : AudioServiceActivity() {
                     else window.clearFlags(flag)
                     return@setMethodCallHandler result.success(null)
                 }
+                // Birthday wish at 00:00 (BirthdayAlarm); month 0 cancels it.
+                if (call.method == "birthday") {
+                    BirthdayAlarm.set(applicationContext, call.argument<Int>("month") ?: 0,
+                        call.argument<Int>("day") ?: 0, call.argument<String>("title") ?: "",
+                        call.argument<String>("text") ?: "")
+                    return@setMethodCallHandler result.success(null)
+                }
+                if (call.method == "birthdayTest") {
+                    BirthdayAlarm.test(applicationContext, call.argument<Int>("seconds") ?: 60)
+                    return@setMethodCallHandler result.success(null)
+                }
                 // Player's device bar: where the sound goes now.
                 if (call.method == "audioOutput") return@setMethodCallHandler result.success(audioOutput())
                 // The phone's media volume in percent (remote control).

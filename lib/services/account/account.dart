@@ -31,17 +31,21 @@ const _checkEvery = Duration(hours: 4);
 const _timeout = Duration(seconds: 20);
 
 class JarxUser {
-  const JarxUser(this.id, this.email, this.name, this.photo);
+  const JarxUser(this.id, this.email, this.name, this.photo, {this.birthday = ''});
   final String id, email, name, photo;
+
+  /// 'YYYY-MM-DD', '' when not given (birthday.dart).
+  final String birthday;
 
   factory JarxUser.fromJson(Map j) => JarxUser(
         j['id']?.toString() ?? '',
         j['email']?.toString() ?? '',
         j['name']?.toString() ?? '',
         j['photo']?.toString() ?? '',
+        birthday: j['birthday']?.toString() ?? '',
       );
   Map<String, String> toJson() =>
-      {'id': id, 'email': email, 'name': name, 'photo': photo};
+      {'id': id, 'email': email, 'name': name, 'photo': photo, 'birthday': birthday};
 }
 
 enum AccountStatus { signedOut, signedIn, pending, banned, needsOnline }
@@ -296,6 +300,14 @@ class Account {
     Spaces.own(null); // the music here is nobody's now
     await _forget();
     return null;
+  }
+
+  /// The server's newer copy of this account (e.g. after the birthday was
+  /// saved): kept for offline starts too.
+  Future<void> updated(JarxUser user) async {
+    if (!signedIn || user.id != this.user?.id) return;
+    await _store.write(key: _kUser, value: jsonEncode(user.toJson()));
+    state.value = AccountState(AccountStatus.signedIn, user: user);
   }
 
   Future<void> _confirmed(JarxUser user) async {

@@ -15,6 +15,7 @@ import 'package:Bloomee/core/models/media_playlist_model.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/account/spaces.dart';
 import 'package:Bloomee/services/audio_service_initializer.dart';
+import 'package:Bloomee/services/birthday/birthday.dart';
 import 'package:Bloomee/services/db/dao/history_dao.dart';
 import 'package:Bloomee/services/db/dao/playlist_dao.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
@@ -252,6 +253,9 @@ class SaathiState {
   bool left = false; // the blob's side
   String napDay = '';
   String limitDay = '';
+
+  /// The year Jarvix last wished the person a happy birthday.
+  int birthdayWished = 0;
   List<String> memory = [];
   List<SaathiMsg> chat = [];
 
@@ -263,6 +267,7 @@ class SaathiState {
         'left': left,
         'nap': napDay,
         'limit': limitDay,
+        if (birthdayWished > 0) 'bday': birthdayWished,
         'memory': memory,
         'chat': [for (final m in chat) m.toJson()],
       };
@@ -275,6 +280,7 @@ class SaathiState {
     ..left = j['left'] == true
     ..napDay = '${j['nap'] ?? ''}'
     ..limitDay = '${j['limit'] ?? ''}'
+    ..birthdayWished = (j['bday'] as num?)?.toInt() ?? 0
     ..memory = [for (final m in j['memory'] as List? ?? const []) '$m']
     ..chat = [
       for (final m in j['chat'] as List? ?? const [])
@@ -376,10 +382,25 @@ class Saathi {
   /// the chat is empty or quiet for 3 hours.
   bool get needsGreeting =>
       state.chat.isEmpty ||
+      _birthdayWishDue(DateTime.now()) ||
       DateTime.now().difference(state.chat.last.at) > const Duration(hours: 3);
+
+  /// On the birthday Jarvix wishes once, however recent the chat is.
+  bool _birthdayWishDue(DateTime now) =>
+      Birthday.isToday && state.birthdayWished != now.year;
 
   Future<void> greet({Track? playing, DateTime? now}) async {
     now ??= DateTime.now();
+    if (_birthdayWishDue(now)) {
+      state.birthdayWished = now.year;
+      state.chat.add(SaathiMsg(
+          false,
+          'Happy birthday, {name}! 🎂🎉 Today is all about you. Want me to '
+          'play something that makes you smile?',
+          local: true));
+      await save();
+      return;
+    }
     state.chat.add(SaathiMsg(
         false,
         (RewindFlag.christmas.value ? festiveGreeting(now) : null) ??

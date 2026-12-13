@@ -1,7 +1,9 @@
 // The owner's app switches (admin page: off / only me / everyone).
 // Whether the Home tile "Rewind <year>" shows. The owner switches Rewind on
 // the admin page (off / only me / everyone: GET /flags); the app also
-// shows it only from 1 Dec to 7 Jan. A developer build
+// shows it only from 1 Dec to the admin's end date (switch "Rewind shows
+// until": 7 Jan / 31 Jan / 28 Feb; 31 Jan when the server says nothing).
+// A developer build
 // (--dart-define=JARX_REWIND=true) always shows it, for testing.
 
 import 'dart:async';
@@ -16,11 +18,16 @@ import 'package:path_provider/path_provider.dart';
 
 const rewindDevBuild = bool.fromEnvironment('JARX_REWIND');
 
-/// The year a Rewind on [now] is about: December → this year, the first
-/// week of January → last year; null outside that window.
-int? rewindYearFor(DateTime now) {
+/// The admin's "Rewind shows until" choices: the last day (month, day).
+const rewindEnds = {'jan7': (1, 7), 'jan31': (1, 31), 'feb28': (2, 28)};
+const rewindEndDefault = 'jan31';
+
+/// The year a Rewind on [now] is about: December → this year, from January
+/// to the end date [until] (see [rewindEnds]) → last year; null otherwise.
+int? rewindYearFor(DateTime now, {String until = rewindEndDefault}) {
   if (now.month == 12) return now.year;
-  if (now.month == 1 && now.day <= 7) return now.year - 1;
+  final (m, d) = rewindEnds[until] ?? rewindEnds[rewindEndDefault]!;
+  if (now.month < m || (now.month == m && now.day <= d)) return now.year - 1;
   return null;
 }
 
@@ -49,7 +56,10 @@ class RewindFlag {
       flags = jsonDecode((await dao.getSettingStr('appFlags')) ?? '{}') as Map<String, dynamic>;
     } catch (_) {}
     void apply() {
-      final y = rewindDevBuild ? (rewindYearFor(now!) ?? now.year) : rewindYearFor(now!);
+      final until = '${flags['rewindUntil'] ?? rewindEndDefault}';
+      final y = rewindDevBuild
+          ? (rewindYearFor(now!, until: until) ?? now.year)
+          : rewindYearFor(now!, until: until);
       year.value = (rewindDevBuild || flags['rewind'] == true) ? y : null;
       // 'snow' was the switch's first name (servers before the rename).
       christmas.value = flags['christmas'] == true || flags['snow'] == true;

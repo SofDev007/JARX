@@ -428,12 +428,14 @@ function userCard(u) {
 
 // ---- Switches ----
 var FLAG_INFO = {
-  rewind: ['JARX Rewind', 'The year-in-music story. Phones also show it only from 1 Dec to 7 Jan, and only after 5 hours and 20 songs.'],
+  rewind: ['JARX Rewind', 'The year-in-music story. Phones also show it only from 1 Dec to the "Rewind shows until" day, and only after 5 hours and 20 songs.'],
+  rewindUntil: ['Rewind shows until', 'The last day phones show Rewind (from 1 Dec). Phones on 63 or older stop on 7 Jan whatever this says.'],
   christmas: ['Christmas', 'Home card, snow, fairy lights, shake for snow, Jarvix hat.'],
   homeCardOrder: ['Home card: which page first', 'Which page of the Home card people see first.'],
 };
 var CHOICE_WORDS = { off: 'Off', me: 'Only me', chosen: 'Chosen people', everyone: 'Everyone',
-  auto: 'Auto (Rewind until 26 Dec, then New Year)', rewind: 'Rewind first', christmas: 'Christmas / New Year first' };
+  auto: 'Auto (Rewind until 26 Dec, then New Year)', rewind: 'Rewind first', christmas: 'Christmas / New Year first',
+  jan31: '31 January', jan7: '7 January', feb28: '28 February' };
 function renderSwitches(m) {
   m.append(head('Switches', 'Turn features on for nobody, only you, chosen people or everyone.'));
   if (!S.flags) { m.append(empty('i-toggle', 'Could not load the switches.')); return; }

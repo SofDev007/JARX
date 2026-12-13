@@ -66,6 +66,20 @@ assert.equal(s.body.user.admin, false);
 const me = await call('GET', '/me', { token: s.body.token });
 assert.equal(me.body.user.name, 'Sis');
 
+// Birthday: a real day only; null removes it; it comes back with /me.
+assert.equal(me.body.user.birthday, '', 'no birthday yet');
+for (const bad of ['2001-02-29', '2001-13-01', '1899-12-31', '3000-01-01', '1-1-2001', 20010101, '2001-01-01x']) {
+  assert.equal((await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: bad } })).status, 400, `refused ${bad}`);
+}
+assert.equal((await call('PUT', '/me/birthday', { token: s.body.token, body: {} })).status, 400, 'no birthday field');
+const bday = await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: '2004-02-29' } });
+assert.equal(bday.status, 200);
+assert.equal(bday.body.user.birthday, '2004-02-29');
+assert.equal((await call('GET', '/me', { token: s.body.token })).body.user.birthday, '2004-02-29', 'kept');
+await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: null } });
+assert.equal((await call('GET', '/me', { token: s.body.token })).body.user.birthday, '', 'removed');
+await call('PUT', '/me/birthday', { token: s.body.token, body: { birthday: '2003-08-15' } });
+
 // Sync: newest wins, a phone clock in the future is clamped.
 const t = s.body.token;
 await call('PUT', '/sync', { token: t, body: { library: { data: { playlists: ['A'] }, updatedAt: 100 } } });
@@ -563,20 +577,23 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
     return tk;
   };
   const ft = await newPhone('h1'), p1 = await newPhone('h2');
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto' }, 'off by default');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' }, 'off by default');
   assert.equal((await call('POST', '/admin/flag', { token: ft, body: { name: 'rewind', value: 'everyone' } })).status, 403);
   assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'nope' } })).status, 400);
   await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'me' } });
-  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true, christmas: false, homeCardOrder: 'auto' }, 'only me: the owner sees it');
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto' }, '...and nobody else');
+  assert.deepEqual((await call('GET', '/flags', { token: owner })).body, { rewind: true, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' }, 'only me: the owner sees it');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: false, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' }, '...and nobody else');
   await call('POST', '/admin/flag', { token: owner, body: { name: 'rewind', value: 'everyone' } });
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: false, homeCardOrder: 'auto' });
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: false, homeCardOrder: 'auto', rewindUntil: 'jan31' });
   await call('POST', '/admin/flag', { token: owner, body: { name: 'christmas', value: 'everyone' } });
-  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: true, homeCardOrder: 'auto' }, 'christmas switch');
+  assert.deepEqual((await call('GET', '/flags', { token: ft })).body, { rewind: true, christmas: true, homeCardOrder: 'auto', rewindUntil: 'jan31' }, 'christmas switch');
   assert.equal((await call('GET', '/admin/flags', { token: owner })).body.flags.rewind, 'everyone');
   await call('POST', '/admin/flag', { token: owner, body: { name: 'homeCardOrder', value: 'christmas' } });
   assert.equal((await call('GET', '/flags', { token: ft })).body.homeCardOrder, 'christmas', 'card order is sent as is');
   assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'homeCardOrder', value: 'me' } })).status, 400);
+  await call('POST', '/admin/flag', { token: owner, body: { name: 'rewindUntil', value: 'feb28' } });
+  assert.equal((await call('GET', '/flags', { token: ft })).body.rewindUntil, 'feb28', 'Rewind end day is sent as is');
+  assert.equal((await call('POST', '/admin/flag', { token: owner, body: { name: 'rewindUntil', value: 'mar1' } })).status, 400);
 
   // Three phones, YouTube Music failing on all of them: one alarm.
   const hour = Math.floor(Date.now() / 3600_000) * 3600_000;

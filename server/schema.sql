@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
   app_version TEXT,
   status TEXT NOT NULL DEFAULT 'active',  -- active | pending | banned
   ban_reason TEXT,
-  status_at INTEGER                       -- when it became pending/banned (admin "All" hides them 3 days later)
+  status_at INTEGER,                      -- when it became pending/banned (admin "All" hides them 3 days later)
+  birthday TEXT                           -- 'YYYY-MM-DD' (the app wishes them on the day); live DB: migrations/0004
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

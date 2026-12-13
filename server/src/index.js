@@ -128,8 +128,30 @@ async function signIn(req, env) {
 
 const publicUser = (u, env) => ({
   id: u.id, email: u.email, name: u.name, photo: u.photo, status: u.status,
-  admin: u.email === env.ADMIN_EMAIL,
+  admin: u.email === env.ADMIN_EMAIL, birthday: u.birthday || '',
 });
+
+/** 'YYYY-MM-DD' that is a real day from 1900 to today (a day of slack for
+ *  time zones), else null. */
+export function validBirthday(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof s === 'string' ? s : '');
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]];
+  const t = Date.UTC(y, mo - 1, d), date = new Date(t);
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  if (y < 1900 || t > Date.now() + 86400_000) return null;
+  return s;
+}
+
+/** PUT /me/birthday {birthday: 'YYYY-MM-DD' | null}: null removes it. */
+async function setBirthday(req, env, user) {
+  const b = await req.json().catch(() => null);
+  if (!b || !('birthday' in b)) return json({ error: 'bad_body' }, 400);
+  const day = b.birthday === null ? null : validBirthday(b.birthday);
+  if (b.birthday !== null && !day) return json({ error: 'bad_birthday' }, 400);
+  await env.DB.prepare('UPDATE users SET birthday = ? WHERE id = ?').bind(day, user.id).run();
+  return json({ user: publicUser({ ...user, birthday: day }, env) });
+}
 
 // ---- Sync: newest snapshot wins, per kind (the app merges before it uploads) ----
 
@@ -367,6 +389,8 @@ async function route(req, env) {
         env.DB.prepare('UPDATE sessions SET last_used = ? WHERE token_hash = ?').bind(now(), user.token_hash),
       ]);
       return json({ user: publicUser(user, env) });
+    case 'PUT /me/birthday':
+      return setBirthday(req, env, user);
     case 'POST /signout':
       await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.token_hash).run();
       return json({ ok: true });
@@ -377,7 +401,7 @@ async function route(req, env) {
         .concat(user.status === 'banned'
           // A ban outlives the account: keep a bare record so signing in
           // again is refused (name and photo are dropped).
-          ? env.DB.prepare('UPDATE users SET name = NULL, photo = NULL WHERE id = ?').bind(user.id)
+          ? env.DB.prepare('UPDATE users SET name = NULL, photo = NULL, birthday = NULL WHERE id = ?').bind(user.id)
           : env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)));
       return json({ ok: true });
     case 'GET /sync':
