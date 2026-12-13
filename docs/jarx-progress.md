@@ -210,8 +210,9 @@ branch.
   `Birthday.testNotification()` fires the real wish in 60 s.
 - Tests: birthday_test (dates, 29 Feb, card order, saved account), rewind
   end dates, server (birthday checks, rewindUntil).
-- Before release: run `migrations/0003_admin_round.sql` then
-  `0004_birthday.sql` on the live D1 database, deploy the server (ask first).
+- Server: 0003 then 0004 ran on the live D1 database and the combined
+  server is deployed (version ffc7520f, 14 Dec; backup
+  jarx-releases/db-backups/jarx_before_64_20261214_0108.sql).
 
 ## 2.4.4+63: YouTube playback fixes + Christmas round (13-14 Dec 2026)
 
