@@ -1,11 +1,11 @@
 # JARX: what has been done so far
 
 Last updated 14 Dec 2026. Android 2.4.7+66 (Arcade, Jarvix Slice,
-signature) is built (`jarx_android_v2.4.7+66_arm64-v8a.apk`, SHA-256
-f406b72b…). 2.4.6+65 was installed on the owner's phone and showed a black
-Slice screen; 66 fixes it. 2.4.5+64 is on GitHub as a pre-release (with 62
-and 63).
-Latest full release is still 2.3.3+59. Keep 64 a pre-release until told.
+signature) is the LATEST release on GitHub and COMPULSORY
+(`<!-- jarx:required -->`), APK only, SHA-256 f406b72b…, tag v2.4.7+66 on
+d01e89a. 2.4.6+65 showed a black Slice screen on the phone and was never
+released; 66 fixes it. 62, 63 and 64 stay pre-releases. Server 81e6b4b2
+(Arcade best-score sync) is live.
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -192,6 +192,9 @@ Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
 
 ## 2.4.7+66: Slice black-screen fix (14 Dec 2026)
+
+Released 14 Dec as Latest + compulsory (owner checked Slice on the phone).
+Server deployed 81e6b4b2 so Arcade best scores sync. PR #11 into main.
 
 On the phone, 65's Slice showed only a strip at the top: the game Stack sat
 in a loosely sized Scaffold body and shrank to its top bar, so the sky and
