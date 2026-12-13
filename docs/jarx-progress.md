@@ -218,8 +218,25 @@ About (from Originkit `signature - mob+windows.txt`). It writes itself when
 it comes into view, replays on tap or click, warm ivory with a soft glow,
 on phone and Windows.
 
-Previews: `JARX-concepts/01-Arcade.png`, `02-Signature.png` and
-`Signature.html` (main checkout, not in git). No Flutter code for either yet.
+Codex's previews: `JARX-concepts/` (main checkout, not in git).
+
+**Redesign for 2.4.6+65 (14 Dec, awaiting approval, no code yet)**
+Previews: `jarx-releases/mockups/build65/` (01-arcade.png, 02-signature.png,
+arcade.html, signature.html; `signature.html?live` animates).
+- Hold menu "Jarvix Hop" becomes "Arcade" (NEW chip), opening an Arcade page
+  with Hop and Slice and their best scores; the mini player stays.
+- Slice cuts the user's own song covers as vinyl records (Hop also uses
+  their songs), pixel notes, J-A-R-X letters (collect all four for a bonus)
+  and a rare gold "AJ". The hazard is a red "AD" block, since JARX has no
+  ads; cutting one costs one of three mini-Jarvix lives. Missed items cost
+  nothing. Cutting the cover of the song that is playing scores double.
+  Trail and pixel sky follow the mood colours. Game over shows a Jarvix
+  roast and the run's stats.
+- Signature uses the real Mrs Saint Delafield letterforms and their
+  centre-line strokes from the Originkit file (OFL font, MIT code), ivory ink
+  with a peach pen tip. It writes once when it comes into view; tap or
+  click replays it. "DEVELOPER · JARX" sits under it instead of a second
+  typed name.
 
 ## 2.4.5+64 shake tip fix and phone approval (14 Dec 2026)
 
