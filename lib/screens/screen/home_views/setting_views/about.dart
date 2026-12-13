@@ -1,3 +1,4 @@
+import 'package:Bloomee/screens/widgets/dev_signature.dart';
 import 'package:flutter/material.dart';
 import 'package:Bloomee/l10n/app_localizations.dart';
 import 'package:Bloomee/screens/screen/home_views/setting_views/about_photos.dart';
@@ -95,6 +96,8 @@ class About extends StatelessWidget {
                       ),
                       const SizedBox(height: 14),
                       const RoundCarousel(photos: aboutPhotos),
+                      const SizedBox(height: 16),
+                      const DevSignature(),
                     ],
                     const SizedBox(height: 24),
                     _buildFooter(l10n),

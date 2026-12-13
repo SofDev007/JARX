@@ -92,6 +92,10 @@ assert.ok(put.body.updatedAt.taste <= Date.now(), 'future clock clamped');
 sync = await call('GET', '/sync', { token: t });
 assert.deepEqual(sync.body.library.data, { playlists: ['B'] });
 assert.deepEqual(sync.body.taste.data, { w: 1 });
+// Arcade best scores sync as their own kind.
+const arcadePut = await call('PUT', '/sync', { token: t, body: { arcade: { data: { hop: 42, slice: 860 }, updatedAt: 300 } } });
+assert.equal(arcadePut.status, 200);
+assert.deepEqual((await call('GET', '/sync', { token: t })).body.arcade.data, { hop: 42, slice: 860 });
 assert.equal((await call('PUT', '/sync', { token: t, body: { taste: { data: 'x'.repeat(2e6), updatedAt: 1 } } })).status, 413);
 assert.equal((await call('PUT', '/sync', { token: t, body: { taste: { data: 1, updatedAt: 'soon' } } })).status, 400);
 

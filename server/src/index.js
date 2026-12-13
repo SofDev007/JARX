@@ -19,9 +19,9 @@ export { JamRoom } from './jam.js';
 
 const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
 const SESSION_DAYS = 180;
-// library, history and taste are one row per user; listening is one row per
+// library, history, taste and arcade are one row per user; listening is one row per
 // phone (listening:<device id>) so the phones' counts can be added up.
-const KIND = /^(library|history|taste|listening:[0-9a-f]{8,32})$/;
+const KIND = /^(library|history|taste|arcade|listening:[0-9a-f]{8,32})$/;
 const MAX_SNAPSHOT = 1_900_000; // D1 keeps at most 2 MB in one value
 // Listening rows are small; a cap on their size and number per account stops
 // one account from filling the database with made-up phone ids.

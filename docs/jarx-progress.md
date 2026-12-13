@@ -1,8 +1,11 @@
 # JARX: what has been done so far
 
-Last updated 14 Dec 2026. Android 2.4.5+64 is approved and finalized locally.
-The official APK matches the one tested on the owner's realme 5 Pro.
-GitHub publication is pending.
+Last updated 14 Dec 2026. Android 2.4.7+66 (Arcade, Jarvix Slice,
+signature) is the LATEST release on GitHub and COMPULSORY
+(`<!-- jarx:required -->`), APK only, SHA-256 f406b72b…, tag v2.4.7+66 on
+d01e89a. 2.4.6+65 showed a black Slice screen on the phone and was never
+released; 66 fixes it. 62, 63 and 64 stay pre-releases. Server 81e6b4b2
+(Arcade best-score sync) is live.
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -18,7 +21,7 @@ Where things live:
   server fix (2d997b5).
 - APKs: `D:\VSC Practise\jarx-releases\` (signed with key `2ca44331`, backup
   in `jarx-releases/signing-backup`).
-- Releases: GitHub `Jaiswal-audio`, tag `v<version>+<build>`. Users update
+- Releases: GitHub `SofDev007/JARX` (was `Jaiswal-audio`), tag `v<version>+<build>`. Users update
   through the in-app updater.
 
 ## Builds 1–34: from Bloomee to JARX
@@ -187,6 +190,102 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
+
+## 2.4.7+66: Slice black-screen fix (14 Dec 2026)
+
+Released 14 Dec as Latest + compulsory (owner checked Slice on the phone).
+Server deployed 81e6b4b2 so Arcade best scores sync. PR #11 into main.
+
+On the phone, 65's Slice showed only a strip at the top: the game Stack sat
+in a loosely sized Scaffold body and shrank to its top bar, so the sky and
+game were missing and the bottom now-playing strip ended up under the notch.
+Fix: `Stack(fit: StackFit.expand)` and the close/sound row positioned below
+the status bar.
+
+## 2.4.6+65: Jarvix Arcade, Jarvix Slice, developer signature (14 Dec 2026)
+
+Built from the approved previews in `jarx-releases/mockups/build65/`.
+
+- **Arcade**: on phones the Jarvix hold menu's "Jarvix Hop" is now
+  "Arcade" (NEW chip until opened; desktops keep "Jarvix Hop"). It opens
+  `/Explore/Arcade` (`arcade_screen.dart`), a page inside the tabs, so the
+  mini player stays. Both games show their best score, and a chip turns the
+  shared game sounds on or off.
+- **Jarvix Slice** (`jarvix_slice.dart`, logic in `SliceWorld`): swipe
+  through vinyls made from the user's own covers (history + Liked; the song
+  on air is added and comes round often), pixel notes, J-A-R-X letters and
+  a rare golden AJ. The song on air scores x2; J-A-R-X in order gives +20
+  (a wrong letter does not advance); combos count up within 0.45 s. A red
+  AD costs one of three mini-Jarvix lives and the combo; anything missed
+  costs nothing. The trail and pixel sky take the mood colours. Jarvix
+  reacts in a bubble; game over shows a roast, covers cut, best combo and
+  JARX bonus, then Play again or Arcade. A now-playing strip with
+  play/pause sits at the bottom. Raw pointer input, so fast flicks are cut
+  as segments.
+- **Best scores synced**: `ArcadeScores` keeps Hop's and Slice's best and
+  syncs them as the new account kind `arcade` (higher score wins). Server:
+  `KIND` now allows `arcade` (test added). Until that server is deployed the
+  server skips the kind and scores stay on the phone.
+- **Signature** (`dev_signature.dart`, data in `signature_data.dart`): "Arnav
+  Jaiswal" in the Mrs Saint Delafield letterforms, written along each
+  letter's centre line (Originkit/Componentry strokes) in ivory with a peach
+  pen tip, 3 s, once it is on screen; tap or click replays; "Tap to sign
+  again" shows once; reduced motion shows it finished. "DEVELOPER · JARX"
+  sits under it. Licences (OFL, MIT) in `assets/licenses/`, registered in
+  `main()`.
+- Tests: `jarvix_slice_test`, `dev_signature_test`, server test for
+  `arcade`. Full suite: 391 pass, only the known legacy_migration
+  (libisar) failure.
+
+## 14 Dec 2026: 62, 63, 64 on GitHub; Arcade and signature designs
+
+**Releases**
+- Left out of commits: machine-specific `.vscode/` settings and the
+  Cloudflare cache in `.wrangler/`.
+- 64's notes carry `<!-- jarx:required -->` (a52fe5e). Notes for 62-64
+  follow the usual format (34ad892).
+- APK signatures and SHA-256 checksums checked, playback plugins checked.
+  `worktree-build54-remote` pushed (34ad892).
+- v2.3.4+62, v2.4.4+63 and v2.4.5+64 published. 64 was first Latest and
+  compulsory, then switched to a pre-release because more work is planned.
+  All three are pre-releases, so the in-app updater still offers 59 and the
+  required marker on 64 does nothing yet.
+- Plugins ytmusic v7 and ytvideo v8 are live on the jarx-plugins feed
+  (uploaded 13 Dec).
+
+**Jarvix Arcade (design only, mobile only)**
+Long-press the Jarvix blob → Arcade → Jarvix Hop or Jarvix Slice. Slice
+(from Originkit `Slice_blade for mobile app.txt`): slice musical notes,
+vinyl records and JARX letters; red hazards; three lives; combos; high
+scores; mood-based swipe trails; pixel-art backgrounds; music keeps playing;
+Jarvix reactions and funny game-over lines; J-A-R-X bonus combo; golden AJ
+Easter egg.
+
+**Developer signature (design only)**
+An animated "Arnav Jaiswal" signature under the developer photo carousel on
+About (from Originkit `signature - mob+windows.txt`). It writes itself when
+it comes into view, replays on tap or click, warm ivory with a soft glow,
+on phone and Windows.
+
+Codex's previews: `JARX-concepts/` (main checkout, not in git).
+
+**Redesign for 2.4.6+65 (14 Dec, awaiting approval, no code yet)**
+Previews: `jarx-releases/mockups/build65/` (01-arcade.png, 02-signature.png,
+arcade.html, signature.html; `signature.html?live` animates).
+- Hold menu "Jarvix Hop" becomes "Arcade" (NEW chip), opening an Arcade page
+  with Hop and Slice and their best scores; the mini player stays.
+- Slice cuts the user's own song covers as vinyl records (Hop also uses
+  their songs), pixel notes, J-A-R-X letters (collect all four for a bonus)
+  and a rare gold "AJ". The hazard is a red "AD" block, since JARX has no
+  ads; cutting one costs one of three mini-Jarvix lives. Missed items cost
+  nothing. Cutting the cover of the song that is playing scores double.
+  Trail and pixel sky follow the mood colours. Game over shows a Jarvix
+  roast and the run's stats.
+- Signature uses the real Mrs Saint Delafield letterforms and their
+  centre-line strokes from the Originkit file (OFL font, MIT code), ivory ink
+  with a peach pen tip. It writes once when it comes into view; tap or
+  click replays it. "DEVELOPER · JARX" sits under it instead of a second
+  typed name.
 
 ## 2.4.5+64 shake tip fix and phone approval (14 Dec 2026)
 

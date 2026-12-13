@@ -13,6 +13,7 @@ import 'package:Bloomee/blocs/media_player/bloomee_player_cubit.dart';
 import 'package:Bloomee/core/models/exported.dart';
 import 'package:Bloomee/core/models/media_playlist_model.dart';
 import 'package:Bloomee/screens/widgets/saathi_blob.dart';
+import 'package:Bloomee/services/arcade_scores.dart';
 import 'package:Bloomee/services/db/dao/history_dao.dart';
 import 'package:Bloomee/services/db/dao/playlist_dao.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
@@ -235,7 +236,7 @@ Uint8List hopWav(List<double> samples, {int rate = 22050}) {
 }
 
 /// A short sweep from [f0] to [f1] Hz that fades out.
-List<double> _tone(double ms, double f0, double f1,
+List<double> arcadeTone(double ms, double f0, double f1,
     {double decay = 5, bool noise = false}) {
   const rate = 22050;
   final n = (rate * ms / 1000).round();
@@ -251,32 +252,37 @@ List<double> _tone(double ms, double f0, double f1,
   });
 }
 
-/// The game's sounds, made on the fly (no files shipped). Each one has its
-/// own small player at a low volume, so they mix over the music instead of
-/// pausing it (only JARX's own player takes audio focus).
-class _Sfx {
-  static final _sounds = <String, (List<double> Function(), double)>{
-    'hop': (() => _tone(70, 520, 880), 18),
-    'note': (() => [..._tone(80, 1320, 1320), ..._tone(140, 1760, 1760)], 30),
+/// Hop's sounds: (samples, volume).
+final hopSounds = <String, (List<double> Function(), double)>{
+    'hop': (() => arcadeTone(70, 520, 880), 18),
+    'note': (() => [...arcadeTone(80, 1320, 1320), ...arcadeTone(140, 1760, 1760)], 30),
     'perfect': (
       () => [
-            ..._tone(70, 1046, 1046),
-            ..._tone(70, 1318, 1318),
-            ..._tone(130, 1568, 1568)
+            ...arcadeTone(70, 1046, 1046),
+            ...arcadeTone(70, 1318, 1318),
+            ...arcadeTone(130, 1568, 1568)
           ],
       28
     ),
-    'power': (() => _tone(240, 400, 1200, decay: 2), 30),
-    'saved': (() => _tone(180, 900, 300, decay: 3), 32),
-    'crash': (() => _tone(300, 180, 50, decay: 4, noise: true), 38),
+    'power': (() => arcadeTone(240, 400, 1200, decay: 2), 30),
+    'saved': (() => arcadeTone(180, 900, 300, decay: 3), 32),
+    'crash': (() => arcadeTone(300, 180, 50, decay: 4, noise: true), 38),
   };
+
+/// An Arcade game's sounds, made on the fly (no files shipped). Each one has
+/// its own small player at a low volume, so they mix over the music instead
+/// of pausing it (only JARX's own player takes audio focus).
+class ArcadeSfx {
+  ArcadeSfx(this._sounds, this._prefix);
+  final Map<String, (List<double> Function(), double)> _sounds;
+  final String _prefix;
   final _players = <String, Player>{};
   bool on = true, _gone = false;
 
   Future<void> load() async {
     final dir = await getTemporaryDirectory();
     for (final e in _sounds.entries) {
-      final f = File('${dir.path}/jarvix_hop_${e.key}.wav');
+      final f = File('${dir.path}/${_prefix}_${e.key}.wav');
       await f.writeAsBytes(hopWav(e.value.$1()));
       if (_gone) return;
       final p = Player();
@@ -343,7 +349,6 @@ class JarvixHop extends StatefulWidget {
 
 class _JarvixHopState extends State<JarvixHop>
     with SingleTickerProviderStateMixin {
-  static const _bestKey = 'arcade_hop_best', _soundKey = 'arcade_hop_sound';
 
   /// Jarvix's colour changes every 3 points, going round this list.
   static final _palette = {
@@ -352,7 +357,7 @@ class _JarvixHopState extends State<JarvixHop>
   }.toList();
   late final Ticker _ticker = createTicker(_tick);
   final _settings = SettingsDAO(DBProvider.db);
-  final _sfx = _Sfx();
+  final _sfx = ArcadeSfx(hopSounds, 'jarvix_hop');
   final _rng = math.Random();
   final _songs = <Track>[];
   HopWorld? _world;
@@ -378,8 +383,8 @@ class _JarvixHopState extends State<JarvixHop>
           .loadPlaylist(PlaylistDAO.likedPlaylist)
           .then((p) => p.tracks),
     ]);
-    final best = await _settings.getSettingStr(_bestKey);
-    final sound = await _settings.getSettingBool(_soundKey);
+    final best = await ArcadeScores.best('hop');
+    final sound = await _settings.getSettingBool(ArcadeScores.soundKey);
     final seen = <String>{};
     if (!mounted) return;
     setState(() {
@@ -387,7 +392,7 @@ class _JarvixHopState extends State<JarvixHop>
         for (final t in lists.expand((l) => l))
           if (t.thumbnail.url.isNotEmpty && seen.add(t.id)) t
       ]..shuffle());
-      _best = int.tryParse(best ?? '') ?? 0;
+      _best = best;
       _sfx.on = sound ?? true;
     });
   }
@@ -428,7 +433,7 @@ class _JarvixHopState extends State<JarvixHop>
           HapticFeedback.heavyImpact();
           if (w.score > _best) {
             _best = w.score;
-            _settings.putSettingStr(_bestKey, '$_best');
+            ArcadeScores.offer('hop', _best);
           }
       }
     }
@@ -456,7 +461,7 @@ class _JarvixHopState extends State<JarvixHop>
 
   void _toggleSound() {
     setState(() => _sfx.on = !_sfx.on);
-    _settings.putSettingBool(_soundKey, _sfx.on);
+    _settings.putSettingBool(ArcadeScores.soundKey, _sfx.on);
   }
 
   @override

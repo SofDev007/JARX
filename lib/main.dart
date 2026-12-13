@@ -1,4 +1,5 @@
 import 'package:Bloomee/services/player/play_health.dart';
+import 'package:Bloomee/screens/widgets/dev_signature.dart';
 import 'package:Bloomee/services/account/sync.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/birthday/birthday.dart';
@@ -162,6 +163,7 @@ Future<void> setupPlayerCubit() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerSignatureLicences();
   GestureBinding.instance.resamplingEnabled = true;
   MediaKit.ensureInitialized();
   unawaited(setHighRefreshRate());
