@@ -281,7 +281,33 @@ falls, shake rules, pile cap), server test (homeCardOrder). Server deployed
 14 Dec (version 70e1c23c). Before releasing: upload plugins ytmusic v7 + ytvideo v8 with
 the APK.
 
-## How phone control works (54)
+## 2.4.5+64: admin console round (14 Dec 2026)
+
+Owner's 4 asks, plus a console redesign (ui-ux-pro-max: dark dashboard, Fira
+Sans/Fira Code, JARX orange, SVG icons, pages per hash link, works on a phone):
+
+- **Users**: banned and waiting people leave "All" 3 days after it happened
+  (new `users.status_at`; old bans count from the migration day, waiting
+  people from when they joined); still in their own tabs.
+- **Switches**: Rewind and Christmas get "Chosen people" with a pick list
+  (`app_flags '<name>:users'`); the owner always sees them. Phones still
+  apply Rewind's dates and 5 h / 20 songs.
+- **Health**: verdict per source (Working fine / Some problems / Broken),
+  a sentence summary, hourly bars, and "By phone": person, phone name, app and
+  plugin versions, played/failed, reasons in plain words. The phone name
+  comes from the sign-in (no app change); older rows say "phone not known".
+- **Problems** and **Jarvix replies** on their own pages, with who sent them
+  (photo, name, email, phone, app) and "Message them".
+- **Messages**: the owner writes to anyone (plain text, 500 characters, live
+  preview); the app gets them on start and every return (GET /inbox) and shows
+  "Message from Boss" in the bell (yellow card); the bell glows yellow
+  (breathing) and shakes every 4 s until opened; then POST /inbox/seen and the
+  console shows Sent → Delivered → Seen. Leaving the bell keeps boss messages;
+  the broom clears everything.
+- Server: `server/src/admin_page.js` (console), migration
+  `0003_admin_round.sql` (run once on live D1 before deploying).
+
+
 
 One Cloudflare Durable Object per account (`server/src/remote.js`) keeps a
 WebSocket per phone with JARX open. Phones send their state (song, position,
