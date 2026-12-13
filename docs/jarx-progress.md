@@ -243,11 +243,11 @@ jarx-releases/mockups/home-card-63):
   last shake, fades in 1.6 s; max 15 s, then mild snow; a new storm only after
   3 s without shaking.
 - **C6 logo hat**: taller Home bar while Christmas is on, so the hat's tip shows.
-- **Rewind minimum**: 5 hours and 20 different songs (numbers to confirm).
+- **Rewind minimum**: 5 hours and 20 different songs (owner confirmed 14 Dec).
 
 Tests: christmas_test (dates, page order, bulb fade), snowfall_test (where snow
-falls, shake rules, pile cap), server test (homeCardOrder). Server change NOT
-deployed yet. Before releasing: upload plugins ytmusic v7 + ytvideo v8 with
+falls, shake rules, pile cap), server test (homeCardOrder). Server deployed
+14 Dec (version 70e1c23c). Before releasing: upload plugins ytmusic v7 + ytvideo v8 with
 the APK.
 
 ## How phone control works (54)
