@@ -1,7 +1,7 @@
 # JARX: what has been done so far
 
 Last updated 14 Dec 2026. Android 2.4.6+65 (Arcade, Jarvix Slice,
-signature) is built (`jarx_android_v2.4.6+65_arm64-v8a.apk`, SHA-256 a3c91bfc…, not installed). 2.4.5+64 is installed on the owner's realme 5 Pro and
+signature) is built (`jarx_android_v2.4.6+65_arm64-v8a.apk`, SHA-256 a3c91bfc…, installed on the owner's realme 5 Pro 14 Dec 03:38, starts with no crash; phone checks pending). 2.4.5+64 is installed on the owner's realme 5 Pro and
 on GitHub as a pre-release (with 62 and 63).
 Latest full release is still 2.3.3+59. Keep 64 a pre-release until told.
 
