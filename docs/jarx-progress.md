@@ -1,6 +1,8 @@
 # JARX: what has been done so far
 
-Last updated: 14 Dec 2026 (2.4.4+63 DONE: YouTube playback fixes + Christmas round + Rewind 2026, installed on the owner's phone and signed off 14 Dec; not pushed or released yet. 62 built, not released).
+Last updated 14 Dec 2026. Android 2.4.5+64 is approved and finalized locally.
+The official APK matches the one tested on the owner's realme 5 Pro.
+GitHub publication is pending.
 
 JARX ("Jaiswal Audio Response eXperience") is this BloomeeTunes fork, turned
 into its own app one build at a time. Each build is checked on the phone
@@ -186,11 +188,23 @@ Server deployed 12 Dec (tables + code) and 13 Dec (snow switch). The
 Before releasing 62 (server already done): upload
 plugins ytmusic v7 + ytvideo v8 together with the APK, make 62 compulsory.
 
-## 2.4.5+64: birthday wish, Rewind until 31 Jan (14 Dec 2026, in progress)
+## 2.4.5+64 shake tip fix and phone approval (14 Dec 2026)
 
-Owner-approved 14 Dec. Also in 64: the admin round + "Message from Boss"
-(Christmas session). Not built yet: the APK is built once from the combined
-branch.
+The shake tip now follows the Home card directly. The old tip oscillated
+between 240 and 0 logical pixels in the regression test. The fixed tip held
+at 240 for 120 frames at each of three widths and followed scrolling.
+About → tap the version seven times → Replay Shake Tip opens a separate
+preview with Replay and Simulate one shake. It leaves normal tip completion
+alone, even when Christmas is off.
+
+The owner confirmed the jitter was gone on the realme 5 Pro. The signed
+updated+64 APK became `jarx_android_v2.4.5+64_arm64-v8a.apk` without a rebuild.
+The installed and official APKs match the [build 64 checksum](releases/v2.4.5+64.md).
+The previous APK is archived with the suffix `.pre-jitter-fix.bak`.
+
+## 2.4.5+64: birthday wish, Rewind until 31 Jan (14 Dec 2026)
+
+The approved build also includes the admin console changes and "Message from Boss".
 
 - **Rewind until 31 Jan**: phones show Rewind from 1 Dec to the admin's new
   switch "Rewind shows until" (31 Jan default, 7 Jan, 28 Feb; server

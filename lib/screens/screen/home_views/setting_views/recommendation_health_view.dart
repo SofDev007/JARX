@@ -1,4 +1,5 @@
 import 'package:Bloomee/services/tips.dart';
+import 'package:Bloomee/screens/widgets/christmas/shake_tip_preview.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/core/di/service_locator.dart';
 import 'package:Bloomee/services/player/listening_time.dart';
@@ -186,6 +187,10 @@ class _RecommendationHealthViewState extends State<RecommendationHealthView> {
               child: const Text('Show tips again',
                   style: TextStyle(color: Default_Theme.accentColor2)),
             ),
+          ),
+          const Align(
+            alignment: Alignment.centerRight,
+            child: ReplayShakeTipButton(),
           ),
         ],
       ),

@@ -40,6 +40,7 @@ class ExploreScreen extends StatefulWidget {
 }
 
 class _ExploreScreenState extends State<ExploreScreen> {
+  final _shakeTipLink = LayerLink();
   bool isUpdateChecked = false;
   late final ContentBloc _homeContentBloc;
 
@@ -183,7 +184,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     [
                       // The ONE Home card: Rewind + Christmas / New Year
                       // pages (sticky slider), fairy lights on top.
-                      const HomeFeatureCard(),
+                      HomeFeatureCard(tipLink: _shakeTipLink),
                       BlocBuilder<SettingsCubit, SettingsState>(
                         buildWhen: (a, b) => a.homeLayout != b.homeLayout,
                         builder: (context, settings) =>
@@ -308,7 +309,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             ),
           ),
             // Christmas: the shake tip floats over Home, under the card.
-            const ShakeTipLayer(),
+            ShakeTipLayer(link: _shakeTipLink),
           ]),
           backgroundColor: Default_Theme.themeColor,
         ),

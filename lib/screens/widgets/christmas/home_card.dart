@@ -44,12 +44,10 @@ List<HomePage> homeCardPages(
   ];
 }
 
-/// Where the card sits, so the shake tip can float just under it.
-final homeCardKey = GlobalKey();
-
 /// Fairy lights (Christmas) + the card. Nothing when there is no page.
 class HomeFeatureCard extends StatelessWidget {
-  const HomeFeatureCard({super.key});
+  const HomeFeatureCard({super.key, required this.tipLink});
+  final LayerLink tipLink;
 
   static bool _askTried = false;
 
@@ -88,6 +86,7 @@ class HomeFeatureCard extends StatelessWidget {
                   birthday: Birthday.isToday);
               if (pages.isEmpty) return const SizedBox.shrink();
               final slider = _StickySlider(
+                tipLink: christmas ? tipLink : null,
                 key: ValueKey(pages.join()),
                 pages: [
                   for (final p in pages)
@@ -101,18 +100,25 @@ class HomeFeatureCard extends StatelessWidget {
               if (!christmas) {
                 return Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 6), child: slider);
               }
-              return Stack(clipBehavior: Clip.none, children: [
-                Padding(padding: const EdgeInsets.fromLTRB(14, 26, 14, 6), child: slider),
-                const Positioned(left: 0, right: 0, top: 0, height: 46, child: FairyLights()),
-              ]);
+              return _withLights(slider);
             },
           );
         },
       );
 }
 
+/// The same card and anchor as Home, without account checks or feature flags.
+Widget shakeTipPreviewCard(LayerLink link) => _withLights(
+    _StickySlider(tipLink: link, pages: const [ChristmasPage()]));
+
+Widget _withLights(Widget slider) => Stack(clipBehavior: Clip.none, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(14, 26, 14, 6), child: slider),
+      const Positioned(left: 0, right: 0, top: 0, height: 46, child: FairyLights()),
+    ]);
+
 class _StickySlider extends StatefulWidget {
-  const _StickySlider({super.key, required this.pages});
+  const _StickySlider({super.key, required this.pages, required this.tipLink});
+  final LayerLink? tipLink;
   final List<Widget> pages;
 
   @override
@@ -171,8 +177,7 @@ class _StickySliderState extends State<_StickySlider> with SingleTickerProviderS
 
   @override
   Widget build(BuildContext context) {
-    final card = SnowLedge(
-      key: homeCardKey,
+    final ledge = SnowLedge(
       child: SizedBox(
         height: height,
         child: LayoutBuilder(builder: (context, box) {
@@ -189,6 +194,9 @@ class _StickySliderState extends State<_StickySlider> with SingleTickerProviderS
         }),
       ),
     );
+    final card = widget.tipLink == null
+        ? ledge
+        : CompositedTransformTarget(link: widget.tipLink!, child: ledge);
     if (_n < 2) return card;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       GestureDetector(
