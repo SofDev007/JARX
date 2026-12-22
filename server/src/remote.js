@@ -13,7 +13,7 @@
 // a linked person sees and controls only their own phones (one way), and
 // commands the owner sends them carry family: true.
 
-import { guardianOf } from './family.js';
+import { guardianOf, linked } from './family.js';
 
 const CMDS = ['play', 'pause', 'next', 'prev', 'seek', 'volume', 'load', 'add', 'playNext',
   'handoff', 'take', 'controlled'];
@@ -39,8 +39,9 @@ export async function connect(req, env, user) {
 // ponytail: a phone signed out by the owner (or a ban) keeps its open socket
 // until it reconnects; sessions are checked only when connecting.
 export class Remote {
-  constructor(ctx) {
+  constructor(ctx, env) {
     this.ctx = ctx;
+    this.env = env;
   }
 
   async fetch(req) {
@@ -84,6 +85,8 @@ export class Remote {
       for (const peer of this.ctx.getWebSockets(to)) {
         const p = peer.deserializeAttachment();
         if (!reaches(me, p)) continue; // a linked person can't control the owner
+        // Across accounts: only while the link is still allowed (fail closed).
+        if (p.owner !== me.owner && !(await linked(this.env, p.owner, me.owner))) continue;
         // A family command says whose it is ("Arnav played this for you").
         const fam = p.owner !== me.owner ? { family: true, who: me.who || '' } : {};
         send(peer, JSON.stringify({ ...rest, t: 'cmd', from: me.name, fromId: me.id, ...fam }));

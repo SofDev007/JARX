@@ -489,7 +489,7 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   const fakeWs = () => { let att; return { readyState: 1, got: [], send(m) { this.got.push(JSON.parse(m)); },
     close() { this.readyState = 3; }, serializeAttachment: (x) => { att = structuredClone(x); },
     deserializeAttachment: () => structuredClone(att) }; };
-  const room = new Remote(ctx), mine = fakeWs(), mum = fakeWs();
+  const room = new Remote(ctx, env), mine = fakeWs(), mum = fakeWs();
   await room.join(mine, 'own', 'realme 5 Pro', 'o1', 'o1', 'Arnav');
   await room.join(mum, 'mum', 'Redmi', 'r1', 'o1');
   assert.deepEqual(mum.got.at(-1).devices.map((d) => d.id), ['mum'], 'a linked person sees only their own phones');
@@ -510,6 +510,12 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
     return Response.json({ ok: true }); } });
   await call('POST', '/family/unlink', { token: ra });
   assert.equal(mum.readyState, 3, 'unlinked: their socket is closed');
+  // Even if the kick never arrived, the room checks the link first.
+  mum.readyState = 1; const before = mum.got.length;
+  await room.webSocketMessage(mine, JSON.stringify({ t: 'cmd', to: 'mum', cmd: 'pause' }));
+  assert.equal(mum.got.filter((m) => m.t === 'cmd').length, mum.got.slice(0, before).filter((m) => m.t === 'cmd').length,
+    'an ended link delivers nothing');
+  mum.readyState = 3;
   assert.deepEqual(mine.got.at(-1).devices.map((d) => d.id), ['own']);
   assert.deepEqual((await call('GET', '/family', { token: ra })).body, {});
   toObject.length = 0;
