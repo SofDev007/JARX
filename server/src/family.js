@@ -9,6 +9,18 @@ const json = (body, status = 200) => Response.json(body, { status });
 
 const now = () => Date.now();
 
+/** A link ended: close [memberId]'s phones in the owner's room at once (they
+ *  reconnect into their own). Only reachable from here: GET /remote always
+ *  hands the object a /remote URL. */
+export async function kick(env, memberId) {
+  const row = await env.DB.prepare('SELECT guardian_id FROM family_links WHERE member_id = ?')
+    .bind(memberId).first();
+  if (!row || !env.REMOTE) return;
+  await env.REMOTE.get(env.REMOTE.idFromName(row.guardian_id))
+    .fetch('https://remote/kick?owner=' + encodeURIComponent(memberId), { method: 'POST' })
+    .catch(() => {});
+}
+
 /** The owner's room id for [user] when they have an allowed link, else null. */
 export async function guardianOf(env, user) {
   const row = await env.DB.prepare(
@@ -35,6 +47,7 @@ export async function allow(env, user) {
 
 /** POST /family/unlink: the person ends (or refuses) the link. */
 export async function unlink(env, user) {
+  await kick(env, user.id);
   await env.DB.prepare('DELETE FROM family_links WHERE member_id = ?').bind(user.id).run();
   return json({ ok: true });
 }
@@ -58,6 +71,7 @@ export async function add(req, env, admin) {
   const u = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ?').bind(email).first();
   if (!u) return json({ error: 'no_such_user' }, 404);
   if (u.id === admin.id) return json({ error: 'bad_user' }, 400);
+  await kick(env, u.id); // a new link starts pending: nothing live until Allow
   await env.DB.prepare(
     `INSERT INTO family_links (member_id, guardian_id, status, created_at) VALUES (?, ?, 'pending', ?)
      ON CONFLICT(member_id) DO UPDATE SET guardian_id = excluded.guardian_id, status = 'pending',
@@ -70,6 +84,9 @@ export async function add(req, env, admin) {
 export async function remove(req, env, admin) {
   const b = await req.json().catch(() => ({}));
   if (typeof b.id !== 'string') return json({ error: 'bad_body' }, 400);
+  const mine = await env.DB.prepare('SELECT 1 FROM family_links WHERE member_id = ? AND guardian_id = ?')
+    .bind(b.id, admin.id).first();
+  if (mine) await kick(env, b.id);
   await env.DB.prepare('DELETE FROM family_links WHERE member_id = ? AND guardian_id = ?')
     .bind(b.id, admin.id).run();
   return json({ ok: true });

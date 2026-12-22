@@ -44,7 +44,15 @@ export class Remote {
   }
 
   async fetch(req) {
-    const q = new URL(req.url).searchParams;
+    const u = new URL(req.url), q = u.searchParams;
+    // family.js: a link ended; that person's phones leave this room now.
+    if (req.method === 'POST' && u.pathname === '/kick') {
+      for (const ws of this.ctx.getWebSockets()) {
+        if (ws.deserializeAttachment()?.owner === q.get('owner')) ws.close(4001, 'unlinked');
+      }
+      this.broadcast();
+      return new Response(null, { status: 204 });
+    }
     const [client, server] = Object.values(new WebSocketPair());
     await this.join(server, q.get('id'), q.get('name'), q.get('owner'), q.get('room'), q.get('who'));
     return new Response(null, { status: 101, webSocket: client });

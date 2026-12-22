@@ -420,7 +420,9 @@ export async function transcribe(req, env, user) {
     { method: 'POST', headers: { authorization: 'Bearer ' + env.GROQ_KEY }, body: form }).catch(() => null);
   if (!res || !res.ok) {
     console.error('transcribe: groq', res && res.status);
-    await refund(env, user, 'chats');
+    // Refund only what the caller can't cause (network, Groq down or busy);
+    // a 4xx from bad audio stays counted.
+    if (!res || res.status >= 500 || res.status === 429) await refund(env, user, 'chats');
     return json({ error: 'ai_down' }, 503);
   }
   const text = clip((await res.json().catch(() => ({}))).text, 200).trim();

@@ -502,7 +502,15 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   assert.equal(mine.got.at(-1).devices[0].name, 'realme 5 Pro', 'nor rename the owner\'s phones');
   await room.webSocketMessage(mine, JSON.stringify({ t: 'cmd', to: 'mum', cmd: 'play', family: false }));
   assert.deepEqual(mum.got.at(-1), { cmd: 'play', t: 'cmd', from: 'realme 5 Pro', fromId: 'own', family: true, who: 'Arnav' });
+  // Unlink closes their phones in the owner's room at once.
+  env.REMOTE.get = (id) => ({ fetch: async (r, init) => {
+    const req = new Request(r, init);
+    if (id === 'do:o1' && new URL(req.url).pathname === '/kick') return room.fetch(req);
+    toObject.push([id, new URL(req.url).searchParams]);
+    return Response.json({ ok: true }); } });
   await call('POST', '/family/unlink', { token: ra });
+  assert.equal(mum.readyState, 3, 'unlinked: their socket is closed');
+  assert.deepEqual(mine.got.at(-1).devices.map((d) => d.id), ['own']);
   assert.deepEqual((await call('GET', '/family', { token: ra })).body, {});
   toObject.length = 0;
   await upgrade(ra);

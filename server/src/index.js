@@ -396,6 +396,7 @@ async function route(req, env) {
       await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.token_hash).run();
       return json({ ok: true });
     case 'DELETE /me':
+      await family.kick(env, user.id);
       await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports', 'play_health', 'messages'].map((t) =>
         env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id))
         .concat(env.DB.prepare('DELETE FROM gifts WHERE from_user = ?').bind(user.id))

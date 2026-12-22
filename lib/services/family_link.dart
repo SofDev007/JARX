@@ -40,9 +40,10 @@ class FamilyLink {
       context: context,
       builder: (c) => AlertDialog(
         title: Text('$who wants to link to your phone'),
-        content: Text('$who can then play songs on this phone for you. '
-            "$who won't see your songs, your playlists or your other phones, "
-            'and you can unlink any time in Settings › Account.'),
+        content: Text('$who can then play songs on your phones for you, and '
+            'sees which song is playing on them. $who never sees your '
+            'playlists, Liked songs or history, and you can unlink any time '
+            'in Settings › Account.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c, false),
