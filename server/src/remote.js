@@ -63,6 +63,13 @@ export class Remote {
     for (const old of this.ctx.getWebSockets(id)) old.close(4000, 'replaced');
     model = str(model, 60);
     const label = await this.ctx.storage.get('label:' + model);
+    // A linked person's phone: only while the link is still allowed (closes
+    // the race with an unlink that happened during connecting).
+    if (owner && room && owner !== room && !(await linked(this.env, owner, room))) {
+      this.ctx.acceptWebSocket(ws, [id]);
+      ws.close(4001, 'unlinked');
+      return;
+    }
     this.ctx.acceptWebSocket(ws, [id]);
     ws.serializeAttachment({ id, model, name: label || model, state: null, owner: owner || '', room: room || '', who: who || '' });
     ws.send(JSON.stringify({ t: 'hello', id }));
@@ -74,6 +81,17 @@ export class Remote {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     const me = ws.deserializeAttachment();
+    // A linked person's phone re-checks its link once a minute; an ended
+    // link (even if the kick never arrived) closes it.
+    if (me.owner && me.owner !== me.room && Date.now() - (me.checked || 0) > 60_000) {
+      if (!(await linked(this.env, me.owner, me.room))) {
+        ws.close(4001, 'unlinked');
+        this.broadcast(ws);
+        return;
+      }
+      me.checked = Date.now();
+      ws.serializeAttachment(me);
+    }
     if (m.t === 'state' && m.state && typeof m.state === 'object') {
       const s = m.state;
       ws.serializeAttachment({ ...me, state: {
@@ -96,6 +114,7 @@ export class Remote {
       if (!target) return;
       const a = target.deserializeAttachment();
       if (!reaches(me, a)) return;
+      if (a.owner !== me.owner && !(await linked(this.env, a.owner, me.owner))) return;
       const label = str(m.name, 30).trim();
       if (label && label !== a.model) await this.ctx.storage.put('label:' + a.model, label);
       else await this.ctx.storage.delete('label:' + a.model);
@@ -117,7 +136,7 @@ export class Remote {
       const me = all[i];
       // A linked person's phone sees only that person's phones.
       const devices = all.filter((d) => reaches(me, d))
-        .map(({ owner, room, who, ...d }) => (owner !== me.owner ? { ...d, family: true } : d));
+        .map(({ owner, room, who, checked, ...d }) => (owner !== me.owner ? { ...d, family: true } : d));
       send(ws, JSON.stringify({ t: 'devices', now, devices }));
     });
   }

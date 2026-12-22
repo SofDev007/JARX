@@ -516,6 +516,9 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   assert.equal(mum.got.filter((m) => m.t === 'cmd').length, mum.got.slice(0, before).filter((m) => m.t === 'cmd').length,
     'an ended link delivers nothing');
   mum.readyState = 3;
+  const late = fakeWs();
+  await room.join(late, 'mum2', 'Redmi', 'r1', 'o1');
+  assert.equal(late.readyState, 3, 'joining after the link ended: closed');
   assert.deepEqual(mine.got.at(-1).devices.map((d) => d.id), ['own']);
   assert.deepEqual((await call('GET', '/family', { token: ra })).body, {});
   toObject.length = 0;
