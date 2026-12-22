@@ -6,6 +6,7 @@
 // out).
 
 import 'dart:async';
+import 'package:Bloomee/core/edition.dart';
 import 'dart:convert';
 import 'dart:developer';
 
@@ -53,7 +54,9 @@ String indiaDay([DateTime? now]) => (now ?? DateTime.now())
     .substring(0, 10);
 
 /// The user's first name in place of the AI's {name} (the AI never sees it).
+/// MOM edition: Jarvix calls her only "mummy".
 String fillName(String text, String? fullName) {
+  if (kMomEdition) return text.replaceAll('{name}', 'mummy');
   final first = (fullName ?? '').trim().split(RegExp(r'\s+')).first;
   return text.replaceAll('{name}', first.isEmpty ? 'friend' : first);
 }
@@ -615,7 +618,11 @@ class Saathi {
       return [for (var i = 0; i < n; i++) line(l[(i * step).floor()])];
     }
 
-    final ctx = <String, dynamic>{'memory': state.memory, 'actions': true};
+    final ctx = <String, dynamic>{
+      'memory': state.memory,
+      'actions': true,
+      if (kMomEdition) 'mummy': true,
+    };
     final now = DateTime.now();
     const days = [
       'Monday',

@@ -1,3 +1,4 @@
+import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/core/models/app_notification.dart';
 import 'package:Bloomee/screens/screen/home_views/notification_views/notification_tile.dart';
 import 'dart:async';
@@ -58,8 +59,13 @@ class _GlobalEventListenerState extends State<GlobalEventListener> {
     super.initState();
     _pluginSub = PluginEventBus.instance.events.listen(_onPluginEvent);
     _appErrorSub = GlobalEventBus.instance.errors.listen(_onAppError);
+    // MOM edition: no guided tour; a compulsory update opens the bell page
+    // (Download / Install) straight away.
+    if (kMomEdition) UpdateGate.showingTour.addListener(_momOpenBell);
     UpdateGate.onPlayBlocked = () => SnackbarService.showMessage(
-          'Unable to play music. Update JARX from the bell icon.',
+          kMomEdition
+              ? 'Mummy, JARX needs a quick update first.'
+              : 'Unable to play music. Update JARX from the bell icon.',
           duration: const Duration(seconds: 6),
           action: SnackBarAction(label: 'Click here', onPressed: _openBell),
         );
@@ -78,8 +84,14 @@ class _GlobalEventListenerState extends State<GlobalEventListener> {
         .whenComplete(() => _bellOpen = false);
   }
 
+  void _momOpenBell() {
+    if (!UpdateGate.showingTour.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openBell());
+  }
+
   @override
   void dispose() {
+    if (kMomEdition) UpdateGate.showingTour.removeListener(_momOpenBell);
     _pluginSub?.cancel();
     _appErrorSub?.cancel();
     super.dispose();
@@ -123,14 +135,15 @@ class _GlobalEventListenerState extends State<GlobalEventListener> {
         _throttledSnackbar(friendlyError(message,
             fallback: 'Something went wrong with a plugin. Try again.'));
       case PluginManagerEvent_PluginInstalled(:final id):
-        if (mounted) {
+        // MOM edition: plugin updates are silent.
+        if (mounted && !kMomEdition) {
           _throttledSnackbar(
               AppLocalizations.of(context)!.pluginSnackbarInstalled(id));
         }
       case PluginManagerEvent_PluginLoaded(:final id):
         log('Plugin loaded: $id', name: 'GlobalEventListener');
       case PluginManagerEvent_PluginDeleted(:final id):
-        if (mounted) {
+        if (mounted && !kMomEdition) {
           _throttledSnackbar(
               AppLocalizations.of(context)!.pluginSnackbarDeleted(id));
         }
@@ -219,7 +232,7 @@ class _GlobalEventListenerState extends State<GlobalEventListener> {
         // Compulsory update: the guided tour, above every screen.
         ValueListenableBuilder<bool>(
           valueListenable: UpdateGate.showingTour,
-          builder: (_, on, __) => on
+          builder: (_, on, __) => on && !kMomEdition
               ? UpdateTour(navigatorKey: widget.navigatorKey)
               : const SizedBox.shrink(),
         ),

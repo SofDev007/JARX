@@ -1,3 +1,5 @@
+import 'package:Bloomee/core/edition.dart';
+import 'package:Bloomee/services/mom_plays.dart';
 import 'dart:async';
 import 'package:Bloomee/services/recommendations/taste_model.dart';
 import 'dart:developer';
@@ -25,6 +27,8 @@ class RecentlyPlayedTracker {
   String? _trackingMediaId;
   int? _startPositionMs;
   bool _recordedForCurrent = false;
+  // MOM edition: counted for "Mummy's songs" (after 30 s).
+  bool _momCounted = false;
   int? _lastPositionMs;
   int? _lastPositionTimestampMs;
 
@@ -47,6 +51,7 @@ class RecentlyPlayedTracker {
       if (_trackingMediaId != mediaId) {
         _trackingMediaId = mediaId;
         _recordedForCurrent = false;
+        _momCounted = false;
         _startPositionMs = _engine.position.inMilliseconds;
         _lastPositionMs = _startPositionMs;
         _lastPositionTimestampMs = DateTime.now().millisecondsSinceEpoch;
@@ -62,7 +67,10 @@ class RecentlyPlayedTracker {
   }
 
   Future<void> _onPosition(Duration position) async {
-    if (_trackingMediaId == null || _recordedForCurrent) return;
+    if (_trackingMediaId == null ||
+        (_recordedForCurrent && (!kMomEdition || _momCounted))) {
+      return;
+    }
 
     final track = _getCurrentTrack();
     if (track == null || track.id != _trackingMediaId) {
@@ -96,7 +104,11 @@ class RecentlyPlayedTracker {
 
     final elapsedMs = currMs - startMs;
 
-    if (elapsedMs > _thresholdSeconds * 1000) {
+    if (kMomEdition && !_momCounted && elapsedMs > 30 * 1000) {
+      _momCounted = true;
+      unawaited(MomPlays.record(track).catchError((_) {}));
+    }
+    if (!_recordedForCurrent && elapsedMs > _thresholdSeconds * 1000) {
       _recordedForCurrent = true;
       try {
         final trackDao = TrackDAO(DBProvider.db);

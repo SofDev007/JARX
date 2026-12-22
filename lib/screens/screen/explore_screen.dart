@@ -6,9 +6,12 @@ import 'package:Bloomee/blocs/internet_connectivity/cubit/connectivity_cubit.dar
 import 'package:Bloomee/blocs/notification/notification_cubit.dart';
 import 'package:Bloomee/screens/widgets/boss_bell_glow.dart';
 import 'package:Bloomee/services/inbox/boss_inbox.dart';
+import 'package:Bloomee/services/family_link.dart';
 import 'package:Bloomee/blocs/settings_cubit/cubit/settings_cubit.dart';
 import 'package:Bloomee/core/di/service_locator.dart';
+import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/core/models/exported.dart';
+import 'package:Bloomee/screens/screen/home_views/mom_home.dart';
 import 'package:Bloomee/plugins/blocs/content/content_bloc.dart';
 import 'package:Bloomee/plugins/blocs/content/content_event.dart';
 import 'package:Bloomee/plugins/blocs/content/content_state.dart';
@@ -52,6 +55,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _maybeAskLayout();
     // Then, while the Rewind tile shows, the songs' release years quietly.
     BossInbox.start(); // messages from the owner, now and on every return
+    // Family link: the owner linked this account? Ask Allow / Not now.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FamilyLink.check(context);
+    });
     RewindFlag.check().then((_) {
       if (RewindFlag.year.value case final y?) prefetchRewindYears(y);
     });
@@ -63,7 +70,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
   /// ask the user to pick one.
   void _maybeAskLayout() {
     final settings = context.read<SettingsCubit>().state;
-    if (_layoutAsked || !settings.settingsReady || settings.homeLayout != '') {
+    if (kMomEdition || // MOM edition: one Home, no layout picker
+        _layoutAsked ||
+        !settings.settingsReady ||
+        settings.homeLayout != '') {
       return;
     }
     _layoutAsked = true;
@@ -185,6 +195,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       // The ONE Home card: Rewind + Christmas / New Year
                       // pages (sticky slider), fairy lights on top.
                       HomeFeatureCard(tipLink: _shakeTipLink),
+                      // MOM edition: her own Home (mom_home.dart) instead
+                      // of the layouts and the plugin's Home rows.
+                      if (kMomEdition) const MomHome(),
+                      if (!kMomEdition)
                       BlocBuilder<SettingsCubit, SettingsState>(
                         buildWhen: (a, b) => a.homeLayout != b.homeLayout,
                         builder: (context, settings) =>
@@ -204,6 +218,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         ),
                       ),
                       // Home sections from plugin
+                      if (!kMomEdition)
                       BlocBuilder<ContentBloc, ContentState>(
                         bloc: _homeContentBloc,
                         builder: (context, state) {
@@ -379,7 +394,8 @@ class CustomDiscoverBar extends StatelessWidget {
         title: Row(
           children: [
             Expanded(
-                child: homeLayoutOf(state.homeLayout) == HomeLayout.forYou
+                child: !kMomEdition &&
+                        homeLayoutOf(state.homeLayout) == HomeLayout.forYou
                     ? const HomeGreeting()
                     : const HomeTitle()),
             const NotificationIcon(),

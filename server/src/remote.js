@@ -7,6 +7,13 @@
 // names ("Didi's phone"), kept per phone model in the object's storage.
 // Hibernating sockets: an idle connection costs nothing, and only changes
 // travel (no polling).
+// Family link (family.js): a linked person's phones join the OWNER's object
+// instead of their own. Each phone carries its account ('owner') and the
+// object's account ('room'). The owner's phones see and control every phone;
+// a linked person sees and controls only their own phones (one way), and
+// commands the owner sends them carry family: true.
+
+import { guardianOf } from './family.js';
 
 const CMDS = ['play', 'pause', 'next', 'prev', 'seek', 'volume', 'load', 'add', 'playNext',
   'handoff', 'take', 'controlled'];
@@ -22,7 +29,11 @@ export async function connect(req, env, user) {
   // One id per sign-in (a phone signing in again gets a new one).
   url.searchParams.set('id', user.token_hash.slice(0, 16));
   url.searchParams.set('name', user.session_device || 'Phone');
-  return env.REMOTE.get(env.REMOTE.idFromName(user.id)).fetch(new Request(url, req));
+  const room = (await guardianOf(env, user)) || user.id;
+  url.searchParams.set('owner', user.id);
+  url.searchParams.set('room', room);
+  url.searchParams.set('who', String(user.name || '').trim().split(/\s+/)[0].slice(0, 30));
+  return env.REMOTE.get(env.REMOTE.idFromName(room)).fetch(new Request(url, req));
 }
 
 // ponytail: a phone signed out by the owner (or a ban) keeps its open socket
@@ -35,16 +46,16 @@ export class Remote {
   async fetch(req) {
     const q = new URL(req.url).searchParams;
     const [client, server] = Object.values(new WebSocketPair());
-    await this.join(server, q.get('id'), q.get('name'));
+    await this.join(server, q.get('id'), q.get('name'), q.get('owner'), q.get('room'), q.get('who'));
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async join(ws, id, model) {
+  async join(ws, id, model, owner = '', room = '', who = '') {
     for (const old of this.ctx.getWebSockets(id)) old.close(4000, 'replaced');
     model = str(model, 60);
     const label = await this.ctx.storage.get('label:' + model);
     this.ctx.acceptWebSocket(ws, [id]);
-    ws.serializeAttachment({ id, model, name: label || model, state: null });
+    ws.serializeAttachment({ id, model, name: label || model, state: null, owner: owner || '', room: room || '', who: who || '' });
     ws.send(JSON.stringify({ t: 'hello', id }));
     this.broadcast();
   }
@@ -61,13 +72,19 @@ export class Remote {
         pos: num(s.pos, 864e5), dur: num(s.dur, 864e5), vol: num(s.vol, 100), at: Date.now() } });
       this.broadcast();
     } else if (m.t === 'cmd' && CMDS.includes(m.cmd) && typeof m.to === 'string' && m.to !== me.id) {
-      const { t, to, ...rest } = m;
-      const msg = JSON.stringify({ ...rest, t: 'cmd', from: me.name, fromId: me.id });
-      for (const peer of this.ctx.getWebSockets(to)) send(peer, msg);
+      const { t, to, family, ...rest } = m;
+      for (const peer of this.ctx.getWebSockets(to)) {
+        const p = peer.deserializeAttachment();
+        if (!reaches(me, p)) continue; // a linked person can't control the owner
+        // A family command says whose it is ("Arnav played this for you").
+        const fam = p.owner !== me.owner ? { family: true, who: me.who || '' } : {};
+        send(peer, JSON.stringify({ ...rest, t: 'cmd', from: me.name, fromId: me.id, ...fam }));
+      }
     } else if (m.t === 'rename' && typeof m.id === 'string') {
       const target = this.ctx.getWebSockets(m.id)[0];
       if (!target) return;
       const a = target.deserializeAttachment();
+      if (!reaches(me, a)) return;
       const label = str(m.name, 30).trim();
       if (label && label !== a.model) await this.ctx.storage.put('label:' + a.model, label);
       else await this.ctx.storage.delete('label:' + a.model);
@@ -83,10 +100,21 @@ export class Remote {
    *  with the server's clock so it can tell how far each song has played. */
   broadcast(gone) {
     const open = this.ctx.getWebSockets().filter((ws) => ws !== gone && ws.readyState === 1);
-    const msg = JSON.stringify({ t: 'devices', now: Date.now(), devices: open.map((ws) => ws.deserializeAttachment()) });
-    for (const ws of open) send(ws, msg);
+    const all = open.map((ws) => ws.deserializeAttachment());
+    const now = Date.now();
+    open.forEach((ws, i) => {
+      const me = all[i];
+      // A linked person's phone sees only that person's phones.
+      const devices = all.filter((d) => reaches(me, d))
+        .map(({ owner, room, who, ...d }) => (owner !== me.owner ? { ...d, family: true } : d));
+      send(ws, JSON.stringify({ t: 'devices', now, devices }));
+    });
   }
 }
+
+/** Whether phone [from] may see and control phone [to]: its own account's
+ *  phones, or any phone when it belongs to the object's owner. */
+export const reaches = (from, to) => from.owner === to.owner || from.owner === from.room;
 
 function send(ws, msg) {
   try { ws.send(msg); } catch { /* closing: its close event updates the list */ }

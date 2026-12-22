@@ -19,7 +19,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Live visualizer: Android's Visualizer reads JARX's own audio output, but
-         needs RECORD_AUDIO for that. JARX never opens the microphone. -->
+         needs RECORD_AUDIO for that. The MOM edition's voice search also
+         records a few seconds when she taps the mic (sent to the JARX server
+         to turn into words, never kept); other editions never open the mic. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
@@ -156,6 +158,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
+        </intent>
+        <!-- The phone's speech recognizer (MOM edition voice search). -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
         <!-- Equalizer apps, so JARX can hand them its audio session (MainActivity). -->
         <intent>

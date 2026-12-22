@@ -287,6 +287,53 @@ arcade.html, signature.html; `signature.html?live` animates).
   click replays it. "DEVELOPER · JARX" sits under it instead of a second
   typed name.
 
+## 2.4.8+67-MOM: JARX for Mummy (22 Dec 2026)
+
+Built, NOT installed, pushed, deployed or released (waiting for the owner).
+Branch `worktree-mom` (folder `.claude/worktrees/mom`), from 2.4.7+66.
+One codebase: everything MOM-only checks `kMomEdition`
+(`lib/core/edition.dart`, `--dart-define=JARX_EDITION=mom`); the main app
+behaves as before. Build: `flutter build apk --release --target-platform
+android-arm64 --build-number 67 --dart-define=JARX_EDITION=mom`, versionName
+`2.4.8-MOM`. Spec: memory `mom-edition-spec`; Home preview
+`jarx-releases/mockups/mom/home-preview.html`.
+
+- **Home** (`home_views/mom_home.dart`): "Good morning/afternoon/evening/
+  night, Mummy." + "Radhe Radhe 🙏"; the Pulse Jump back in card; "Mummy's
+  songs" = her top 20 as 16:9 cards (i.ytimg hqdefault, album art for
+  others), two per row, rank, length; "See all my songs" → "All my songs";
+  hold → "Don't show this here" (Home only). New phone: "Songs for you,
+  mummy" = Liked, then a YouTube Music search for old songs in her first-run
+  language. No layout picker (first run and Settings), no plugin Home rows.
+- **Play counts** (`services/mom_plays.dart`): counted after 30 s
+  (RecentlyPlayedTracker), last 45 days count 1, older 0.35; family-link
+  songs don't count. Stored in settings `momPlays1` / `momHidden1`.
+- **Search:** pink mic on the right in the box. Voice = Android's
+  recognizer (MainActivity `listen`), else a 6 s recording (`recordStart` /
+  `recordStop`) sent to `POST /ai/transcribe` (Groq Whisper, counts against
+  the daily AI limit). Every new search starts on YouTube Music; a source
+  chip is for that search only, not saved. YouTube results = big cards.
+- **Item 9** (owner's wording): removing from the queue asks "Mummy, remove
+  this song from the list?" Yes / No (`widgets/mom_ask.dart`), no Undo. Not
+  asked on Next.
+- **No tips:** Tips.offer, the Christmas shake tip and the update tour are
+  off. **Silent updates:** no What's new, no update pop-up, no plugin
+  snackbars; a compulsory update opens the bell page directly.
+- **Jarvix:** `{name}` = "mummy"; the app sends `mummy: true` and the server
+  adds MUMMY_RULE (only "mummy", creator Arnav).
+- **Own update channel:** MOM sees only release files with "mom" in the name
+  (`forThisEdition`), the main app never sees them. Tag `v2.4.8-mom+67`,
+  APK `jarx_android_v2.4.8-mom+67_arm64-v8a.apk`. Next main build = 2.4.9+68.
+- **Family link** (all editions, server `server/src/family.js`, migration
+  `0005_family.sql`): /admin › Family links a JARX user by email; they get
+  "Arnav wants to link to your phone" (Allow / Not now); Settings › Account
+  shows "Linked to Arnav" with Unlink. Linked phones join the owner's remote
+  room: they see only their own phones, can't command or rename the owner's
+  (server drops it), and the owner's commands say "Arnav played X for you,
+  mummy". Needs the D1 migration + server deploy (not done).
+- Kept as in the main app: device sheet, Jam, first run, bottom bar, mini and
+  full player, Rewind / Christmas / birthday / Arcade.
+
 ## 2.4.5+64 shake tip fix and phone approval (14 Dec 2026)
 
 The shake tip now follows the Home card directly. The old tip oscillated

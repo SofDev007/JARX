@@ -215,9 +215,9 @@ var SOURCES = { ytmusic: 'YouTube Music', ytvideo: 'YouTube Video', jiosaavn: 'J
 var THREE_DAYS = 3 * 86400000, MESSAGE_MAX = 500;
 var PAGES = [
   ['users', 'Users', 'i-users'], ['switches', 'Switches', 'i-toggle'], ['health', 'Health', 'i-pulse'],
-  ['problems', 'Problems', 'i-alert'], ['jarvix', 'Jarvix replies', 'i-bot'], ['messages', 'Messages', 'i-mail']];
+  ['problems', 'Problems', 'i-alert'], ['jarvix', 'Jarvix replies', 'i-bot'], ['messages', 'Messages', 'i-mail'], ['family', 'Family', 'i-users']];
 var token = sessionStorage.getItem('jarxAdmin');
-var S = { users: null, problems: [], reports: [], messages: [], flags: null, health: null, filter: 'all', q: '', open: {} };
+var S = { users: null, problems: [], reports: [], messages: [], family: [], flags: null, health: null, filter: 'all', q: '', open: {} };
 
 function $(id) { return document.getElementById(id); }
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -282,9 +282,10 @@ async function loadAll() {
     api('GET', '/admin/health').catch(function () { return null; }),
     api('GET', '/admin/problems').catch(function () { return { problems: [] }; }),
     api('GET', '/admin/reports').catch(function () { return { reports: [] }; }),
-    api('GET', '/admin/messages').catch(function () { return { messages: [] }; })]);
+    api('GET', '/admin/messages').catch(function () { return { messages: [] }; }),
+    api('GET', '/admin/family').catch(function () { return { links: [] }; })]);
   S.users = res[0]; S.flags = res[1]; S.health = res[2];
-  S.problems = res[3].problems; S.reports = res[4].reports; S.messages = res[5].messages;
+  S.problems = res[3].problems; S.reports = res[4].reports; S.messages = res[5].messages; S.family = res[6].links;
   renderNav(); render();
 }
 async function start() {
@@ -328,7 +329,7 @@ function head(title, sub, right) {
 function render() {
   var m = $('main'); m.textContent = '';
   ({ users: renderUsers, switches: renderSwitches, health: renderHealth, problems: renderProblems,
-     jarvix: renderJarvix, messages: renderMessages })[page()](m);
+     jarvix: renderJarvix, messages: renderMessages, family: renderFamily })[page()](m);
 }
 
 // ---- Users ----
@@ -621,6 +622,28 @@ function renderMessages(m) {
     b.append(h, el('div', 'quote', x.text));
     if (x.user && x.email) { var t = el('div', 'tags'); t.append(btn('btn-ghost btn-sm', 'Send another', 'i-mail', function () { composeTo(sender(x)); })); b.append(t); }
     c.append(avatar(x), b); m.append(c);
+  });
+}
+// ---- Family link (family.js) ----
+function renderFamily(m) {
+  m.append(head('Family', 'Link someone\'s JARX to your phones, so you can play songs on their phone. They must tap Allow in their JARX first, ' +
+    'can unlink any time, and see only their own phones. Their library stays theirs.'));
+  var f = el('div', 'card'), lab = el('label', 'f', 'Their Google email (they must have signed in to JARX once)'), inp = el('input');
+  inp.id = 'famEmail'; inp.type = 'email'; inp.placeholder = 'name@gmail.com'; lab.htmlFor = 'famEmail';
+  var t = el('div', 'tags'); t.append(btn('btn', 'Link', 'i-users', function () {
+    var e = inp.value.trim(); if (!e) { inp.focus(); return toast('Write their email first'); }
+    act('/admin/family', { email: e }, 'Linked. Waiting for them to tap Allow.');
+  }));
+  f.append(lab, inp, t); m.append(f);
+  if (!S.family.length) { m.append(empty('i-users', 'Nobody linked yet.')); return; }
+  S.family.forEach(function (x) {
+    var c = el('div', 'card item'), b = el('div', 'body'), h = el('div', 'h');
+    h.append(el('b', '', x.name || x.email), el('div', 'sp'),
+      x.status === 'active' ? pill('ok', 'Linked') : pill('warn', 'Waiting for Allow'), el('span', 'faint', ago(x.created_at)));
+    var tg = el('div', 'tags'); tg.append(btn('btn-ghost btn-sm', 'Remove link', null, function () {
+      act('/admin/family/remove', { id: x.id }, 'Link removed');
+    }));
+    b.append(h, el('div', 'faint', x.email), tg); c.append(avatar(x), b); m.append(c);
   });
 }
 function pickRecipient() {

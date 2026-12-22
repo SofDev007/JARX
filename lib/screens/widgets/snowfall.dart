@@ -1,3 +1,4 @@
+import 'package:Bloomee/core/edition.dart';
 // Christmas snow (admin switch "Christmas", RewindFlag.christmas).
 //
 // Where (owner, 13 Dec 2026): ONLY the Home tab, the Library tab itself (not
@@ -485,7 +486,7 @@ class ShakeTip {
   /// Home calls this when Christmas is on: tip 1, once per app start, until
   /// the person has made it snow once.
   static Future<void> offer() async {
-    if (_shownThisRun) return;
+    if (_shownThisRun || kMomEdition) return; // MOM edition: no tips
     _shownThisRun = true;
     try {
       _done ??= (await SettingsDAO(DBProvider.db).getSettingStr('shakeTipDone')) == '1';

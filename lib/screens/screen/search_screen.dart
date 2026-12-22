@@ -1,3 +1,7 @@
+import 'package:Bloomee/core/edition.dart';
+import 'package:Bloomee/screens/screen/home_views/mom_home.dart'
+    show MomSongGrid;
+import 'package:Bloomee/services/voice_search.dart';
 // ignore_for_file: public_member_api_docs, sort_constructors_first
 import 'dart:ui';
 import 'package:Bloomee/screens/widgets/tip_overlay.dart';
@@ -165,7 +169,10 @@ class _SearchScreenState extends State<SearchScreen> {
   /// The provider a search starts on: the one of the last search, or
   /// YouTube Music before the user has picked one.
   String _startPluginId(List<PluginInfo> resolvers) {
-    final saved = context.read<SettingsCubit>().state.searchPluginId;
+    // MOM edition: every search starts on YouTube Music.
+    final saved = kMomEdition
+        ? pluginYtMusicId
+        : context.read<SettingsCubit>().state.searchPluginId;
     for (final id in [saved, pluginYtMusicId]) {
       if (resolvers.any((p) => p.manifest.id == id)) return id;
     }
@@ -198,6 +205,13 @@ class _SearchScreenState extends State<SearchScreen> {
     final normalizedQuery = _normalizeSearchQuery(query);
     if (normalizedQuery.isEmpty || _activePluginIdNotifier.value == null)
       return;
+    // MOM edition: another source applies to one search only; a new search
+    // goes back to YouTube Music.
+    if (kMomEdition && normalizedQuery != _lastQuery && !_chipPicked) {
+      _backToYtMusic();
+    }
+    _chipPicked = false;
+    _lastQuery = normalizedQuery;
 
     context
         .read<SearchSuggestionBloc>()
@@ -206,6 +220,28 @@ class _SearchScreenState extends State<SearchScreen> {
     _filterNotifier.value = filter;
     _closeSuggestionPanel();
     _contentBloc.add(SearchContent(query: normalizedQuery, filter: filter));
+  }
+
+  String _lastQuery = '';
+  bool _chipPicked = false; // MOM: a source chip picked for the next search
+
+  void _backToYtMusic() {
+    final resolvers = context.read<PluginBloc>().state.loadedContentResolvers;
+    if (_activePluginIdNotifier.value == pluginYtMusicId ||
+        !resolvers.any((p) => p.manifest.id == pluginYtMusicId)) {
+      return;
+    }
+    _activePluginIdNotifier.value = pluginYtMusicId;
+    _contentBloc.add(const SetActiveContentPlugin(pluginId: pluginYtMusicId));
+  }
+
+  /// MOM edition: the mic in the search box. What she says is searched.
+  Future<void> _voiceSearch() async {
+    _closeSuggestionPanel();
+    final words = await listenForSong(context);
+    if (words != null && mounted) {
+      _performSearch(query: words, filter: ContentSearchFilter.all);
+    }
   }
 
   void _doSearch(String query) =>
@@ -288,6 +324,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           highlightedIndexNotifier:
                               _highlightedSuggestionIndexNotifier,
                           onSearchRequested: _performSearch,
+                          onMic: kMomEdition ? _voiceSearch : null,
                           onClearRequested: () {
                             _textEditingController.clear();
                             _openSuggestionPanel();
@@ -312,7 +349,10 @@ class _SearchScreenState extends State<SearchScreen> {
                           _PluginsGlassyBoxSliver(
                             activePluginNotifier: _activePluginIdNotifier,
                             contentBloc: _contentBloc,
-                            onPluginChanged: _triggerSearch,
+                            onPluginChanged: () {
+                              _chipPicked = true;
+                              _triggerSearch();
+                            },
                             textEditingController: _textEditingController,
                           ),
                         if (isSuggestionPanelOpen)
@@ -368,6 +408,9 @@ class _FloatingSearchBarSliver extends StatelessWidget {
   final VoidCallback onClearRequested;
   final ValueChanged<String> onQueryChanged;
 
+  /// MOM edition: the pink mic on the right inside the box.
+  final VoidCallback? onMic;
+
   const _FloatingSearchBarSliver({
     required this.textEditingController,
     required this.searchFocusNode,
@@ -378,6 +421,7 @@ class _FloatingSearchBarSliver extends StatelessWidget {
     required this.onSearchRequested,
     required this.onClearRequested,
     required this.onQueryChanged,
+    this.onMic,
   });
 
   @override
@@ -460,9 +504,27 @@ class _FloatingSearchBarSliver extends StatelessWidget {
                           onPressed: onClearRequested,
                         );
                       }
-                      return const SizedBox(width: 16);
+                      return SizedBox(width: onMic == null ? 16 : 4);
                     },
-                  )
+                  ),
+                  if (onMic != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 4, 5, 4),
+                      child: Material(
+                        color: Default_Theme.accentColor2,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: onMic,
+                          child: const SizedBox(
+                            width: 42,
+                            height: 42,
+                            child: Icon(Icons.mic_rounded,
+                                color: Colors.white, size: 24),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -686,12 +748,18 @@ class _PluginsGlassyBoxSliver extends StatelessWidget {
                                               contentBloc.add(
                                                   SetActiveContentPlugin(
                                                       pluginId: id));
-                                              context
-                                                  .read<SettingsCubit>()
-                                                  .setSearchPluginId(id);
-                                              if (textEditingController
-                                                  .text.isNotEmpty)
+                                              // MOM edition: for this
+                                              // search only, not remembered.
+                                              if (!kMomEdition) {
+                                                context
+                                                    .read<SettingsCubit>()
+                                                    .setSearchPluginId(id);
+                                              }
+                                              if (kMomEdition ||
+                                                  textEditingController
+                                                      .text.isNotEmpty) {
                                                 onPluginChanged();
+                                              }
                                             },
                                           ),
                                         ))
@@ -1378,7 +1446,27 @@ class _SliverSearchResults extends StatelessWidget {
               ),
             ),
           ),
-        if (tracks.isNotEmpty) ...[
+        // MOM edition: YouTube results as big cards (option B), two per row.
+        if (tracks.isNotEmpty &&
+            kMomEdition &&
+            (pluginId == ytVideoPlugin || pluginId == pluginYtMusicId)) ...[
+          _sliverSectionHeader(pluginId == ytVideoPlugin
+              ? 'Videos'
+              : AppLocalizations.of(context)!.searchTracks),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            sliver: SliverToBoxAdapter(
+              child: MomSongGrid(
+                tracks: tracks,
+                title: 'Search',
+                onTap: (t) => context
+                    .read<BloomeePlayerCubit>()
+                    .bloomeePlayer
+                    .updateQueueTracks([t], doPlay: true),
+              ),
+            ),
+          ),
+        ] else if (tracks.isNotEmpty) ...[
           _sliverSectionHeader(pluginId == ytVideoPlugin
               ? 'Videos'
               : AppLocalizations.of(context)!.searchTracks),

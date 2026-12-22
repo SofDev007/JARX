@@ -12,9 +12,14 @@ import io.flutter.plugin.common.MethodChannel
 // The launcher screen. AudioServiceActivity shares audio_service's Flutter
 // engine, so the UI and background playback stay one app.
 class MainActivity : AudioServiceActivity() {
+    private companion object { const val LISTEN_REQUEST = 7301 }
     private var visualizer: Visualizer? = null
     private var appChannel: MethodChannel? = null
     private var linkTaken = false
+    // MOM edition voice search: the open speech request and recording.
+    private var listenResult: MethodChannel.Result? = null
+    private var recorder: android.media.MediaRecorder? = null
+    private var recordFile: java.io.File? = null
 
     /** A Jam link (https://…/j/CODE or jarx://jam/CODE) or a song gift's
      *  (https://…/g/ID or jarx://gift/ID), or null. */
@@ -85,6 +90,55 @@ class MainActivity : AudioServiceActivity() {
                 }
                 // Player's device bar: where the sound goes now.
                 if (call.method == "audioOutput") return@setMethodCallHandler result.success(audioOutput())
+                // Voice search (MOM edition): the phone's own speech
+                // recognizer; its words come back, or null.
+                if (call.method == "listen") {
+                    listenResult?.success(null)
+                    listenResult = result
+                    val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,
+                            call.argument<String>("lang") ?: "hi-IN")
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,
+                            call.argument<String>("prompt") ?: "")
+                    try {
+                        startActivityForResult(i, LISTEN_REQUEST)
+                    } catch (e: ActivityNotFoundException) {
+                        listenResult = null
+                        result.success(null)
+                    }
+                    return@setMethodCallHandler
+                }
+                // Voice search fallback: record the microphone (AAC) until
+                // recordStop, which returns the file's path.
+                if (call.method == "recordStart") {
+                    stopRecorder()
+                    val f = java.io.File(cacheDir, "voice_search.m4a")
+                    try {
+                        @Suppress("DEPRECATION")
+                        recorder = android.media.MediaRecorder().apply {
+                            setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                            setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+                            setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+                            setAudioSamplingRate(16000)
+                            setAudioEncodingBitRate(32000)
+                            setOutputFile(f.absolutePath)
+                            prepare()
+                            start()
+                        }
+                        recordFile = f
+                        return@setMethodCallHandler result.success(true)
+                    } catch (e: Exception) {
+                        stopRecorder()
+                        return@setMethodCallHandler result.success(false)
+                    }
+                }
+                if (call.method == "recordStop") {
+                    val f = recordFile
+                    val ok = stopRecorder()
+                    return@setMethodCallHandler result.success(if (ok && f != null) f.absolutePath else null)
+                }
                 // The phone's media volume in percent (remote control).
                 if (call.method == "getVolume" || call.method == "setVolume") {
                     val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
@@ -255,6 +309,30 @@ class MainActivity : AudioServiceActivity() {
     }
 
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != LISTEN_REQUEST) return
+        val words = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.takeIf { it.isNotBlank() }
+        // "cancelled" when she closed it, else her words or null.
+        listenResult?.success(if (resultCode == RESULT_CANCELED && words == null) "\u0000cancelled" else words)
+        listenResult = null
+    }
+
+    /** Stops the voice-search recording; true when it saved something. */
+    private fun stopRecorder(): Boolean {
+        val r = recorder ?: return false
+        recorder = null
+        return try {
+            r.stop(); true
+        } catch (e: Exception) {
+            false
+        } finally {
+            r.release()
+        }
+    }
+
     private fun releaseVisualizer() {
         visualizer?.release()
         visualizer = null
@@ -262,6 +340,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         releaseVisualizer()
+        stopRecorder()
         super.onDestroy()
     }
 

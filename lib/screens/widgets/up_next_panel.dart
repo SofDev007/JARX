@@ -1,3 +1,5 @@
+import 'package:Bloomee/core/edition.dart';
+import 'package:Bloomee/screens/widgets/mom_ask.dart';
 import 'package:Bloomee/screens/widgets/shuffle_bubbles.dart';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -671,9 +673,14 @@ class _QueueItem extends StatelessWidget {
       ),
       // The rows below slide up into the gap (Dismissible's resize); Undo
       // puts the song back where it was.
+      // MOM edition: asks first, in plain words, and no Undo.
+      confirmDismiss: kMomEdition
+          ? (_) => askRemoveFromList(context, mediaItem.title)
+          : null,
       onDismissed: (_) {
         final player = playerCubit.bloomeePlayer;
         player.removeQueueItemAt(index);
+        if (kMomEdition) return;
         SnackbarService.showMessage(
           AppLocalizations.of(context)!
               .snackbarRemovedFromQueue(mediaItem.title),
@@ -782,8 +789,15 @@ class _QueueItem extends StatelessWidget {
                               showAddToQueue: false,
                               showPlayNext: false,
                               showSinglePlay: true,
-                              onRemoveFromQueue: () => playerCubit.bloomeePlayer
-                                  .removeQueueItemAt(index),
+                              onRemoveFromQueue: () async {
+                                if (kMomEdition &&
+                                    !await askRemoveFromList(
+                                        context, mediaItem.title)) {
+                                  return;
+                                }
+                                playerCubit.bloomeePlayer
+                                    .removeQueueItemAt(index);
+                              },
                             ),
                           ),
                         ],

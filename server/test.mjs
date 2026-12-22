@@ -465,6 +465,49 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   await obj.webSocketMessage(a, JSON.stringify({ t: 'rename', id: 'idb2', name: '' }));
   assert.equal(a.got.at(-1).devices.find((d) => d.id === 'idb2').name, 'CPH2641', 'an empty name goes back to the model');
 }
+// Family link: the owner links Rem; Rem must Allow; then Rem's phones join
+// the owner's room, see only their own phones and can't control the owner's.
+{
+  const ot = o.body.token;
+  assert.equal((await call('POST', '/admin/family', { token: ra, body: { email: 'owner@x.com' } })).status, 403, 'owner only');
+  assert.equal((await call('POST', '/admin/family', { token: ot, body: { email: 'nobody@x.com' } })).status, 404);
+  assert.equal((await call('POST', '/admin/family', { token: ot, body: { email: 'REM@x.com' } })).status, 200);
+  assert.deepEqual((await call('GET', '/family', { token: ra })).body, { status: 'pending', from: 'Owner' });
+  toObject.length = 0;
+  await upgrade(ra);
+  assert.equal(toObject[0][0], 'do:r1', 'not linked until they Allow');
+  assert.equal((await call('POST', '/family/allow', { token: ra })).body.ok, true);
+  assert.equal((await call('GET', '/admin/family', { token: ot })).body.links[0].status, 'active');
+  await upgrade(ra);
+  assert.deepEqual([toObject[1][0], toObject[1][1].get('owner'), toObject[1][1].get('room'), toObject[1][1].get('who')],
+    ['do:o1', 'r1', 'o1', 'Rem']);
+  const { Remote } = await import('./src/remote.js');
+  const socks = [];
+  const ctx = { acceptWebSocket: (ws, tags) => { ws.tags = tags; socks.push(ws); },
+    getWebSockets: (tag) => socks.filter((w) => w.readyState === 1 && (!tag || w.tags.includes(tag))),
+    storage: { get: async () => undefined, put: async () => {}, delete: async () => {} } };
+  const fakeWs = () => { let att; return { readyState: 1, got: [], send(m) { this.got.push(JSON.parse(m)); },
+    close() { this.readyState = 3; }, serializeAttachment: (x) => { att = structuredClone(x); },
+    deserializeAttachment: () => structuredClone(att) }; };
+  const room = new Remote(ctx), mine = fakeWs(), mum = fakeWs();
+  await room.join(mine, 'own', 'realme 5 Pro', 'o1', 'o1', 'Arnav');
+  await room.join(mum, 'mum', 'Redmi', 'r1', 'o1');
+  assert.deepEqual(mum.got.at(-1).devices.map((d) => d.id), ['mum'], 'a linked person sees only their own phones');
+  const seen = mine.got.at(-1).devices;
+  assert.deepEqual(seen.map((d) => [d.id, !!d.family]), [['own', false], ['mum', true]]);
+  assert.equal('owner' in seen[0], false, 'account ids stay on the server');
+  await room.webSocketMessage(mum, JSON.stringify({ t: 'cmd', to: 'own', cmd: 'pause' }));
+  assert.notEqual(mine.got.at(-1).t, 'cmd', 'one way: they cannot control the owner');
+  await room.webSocketMessage(mum, JSON.stringify({ t: 'rename', id: 'own', name: 'x' }));
+  assert.equal(mine.got.at(-1).devices[0].name, 'realme 5 Pro', 'nor rename the owner\'s phones');
+  await room.webSocketMessage(mine, JSON.stringify({ t: 'cmd', to: 'mum', cmd: 'play', family: false }));
+  assert.deepEqual(mum.got.at(-1), { cmd: 'play', t: 'cmd', from: 'realme 5 Pro', fromId: 'own', family: true, who: 'Arnav' });
+  await call('POST', '/family/unlink', { token: ra });
+  assert.deepEqual((await call('GET', '/family', { token: ra })).body, {});
+  toObject.length = 0;
+  await upgrade(ra);
+  assert.equal(toObject[0][0], 'do:r1', 'unlinked: back to their own room');
+}
 // Jam: the link page and Android's app-links file are public; creating and
 // joining need a sign-in.
 {

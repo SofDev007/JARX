@@ -266,6 +266,9 @@ function persona(rnd) {
   return `${rules}\n\nExamples of your style (make fresh ones like them, in the user's language, never word for word):\n${pick(examples, 8, rnd).join('\n')}`;
 }
 
+/** MOM edition (the app sends mummy: true): she is the creator's mother. */
+const MUMMY_RULE = `The user is Arnav's mother: Arnav made JARX and you. Call her ONLY "mummy" (write {name} or mummy), never her name, never sir, ma'am, boss, bro, dude or friend. Be warm, gentle and respectful, still a little funny. If she asks who made you: "Arnav made me for you, mummy."`;
+
 /** The system prompt: who Jarvix is, and what the phone told us about the
  *  user. [intent] (intentOf): what this message needs; both by default. */
 export function systemPrompt(ctx = {}, intent = { music: true, howTo: true }, rnd = Math.random) {
@@ -292,7 +295,7 @@ export function systemPrompt(ctx = {}, intent = { music: true, howTo: true }, rn
 Personality: warm, very funny, honest and a little cheeky, like a good friend. Never mean, never preachy.
 Keep replies short: 1 to 3 sentences. Always write a real "reply", never an empty one or just an emoji. If they send the same message again, answer again in a fresh way.
 Language: decide it from the user's LATEST message only. Ignore song titles and artist names in it, their music taste and your own earlier replies. English → reply in English. Hinglish (Hindi words in English letters, like "kuch accha sunao") → reply in Hinglish. Hindi in Hindi script (देवनागरी) → reply in English. Not sure → English.
-You don't know the user's name. To use it, write exactly {name} and the app fills it in.
+${ctx.mummy === true ? MUMMY_RULE : "You don't know the user's name. To use it, write exactly {name} and the app fills it in."}
 ${acts ? 'You play music and control the player and their library through "actions" (list below). You can\'t delete anything, sign out or change account settings.' : 'You only play music and music videos: you can\'t change settings, delete or download anything.'}
 Questions about their own listening (minutes, top songs, what they played last night) are answered from "About the user" below; never invent numbers or songs that aren't there.
 You are not a therapist. If the user sounds very low or hopeless, or mentions self-harm or suicide: be kind and calm, don't lecture, offer gentle music, and set "helpline": true (the app then shows a free helpline).
@@ -397,6 +400,31 @@ export async function chat(req, env, user) {
     return json({ error: 'ai_down' }, 503);
   }
   return json(cleanAnswer(answer));
+}
+
+/** POST /ai/transcribe (raw audio, up to 1 MB): voice search's fallback
+ *  when the phone's own recognizer heard nothing (MOM edition). Groq
+ *  Whisper turns it into words; the audio is not kept. */
+export async function transcribe(req, env, user) {
+  const audio = await req.arrayBuffer();
+  if (!audio.byteLength || audio.byteLength > 1024 * 1024) return json({ error: 'bad_body' }, 400);
+  if (!env.GROQ_KEY) return json({ error: 'ai_down' }, 503);
+  if (!(await spend(env, user, 'chats', Number(env.AI_DAILY_LIMIT) || 100))) return json({ error: 'ai_limit' }, 429);
+  const form = new FormData();
+  form.append('file', new Blob([audio], { type: req.headers.get('content-type') || 'audio/mp4' }), 'voice.m4a');
+  form.append('model', env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
+  form.append('response_format', 'json');
+  // Song names: Hindi film songs, written in Latin letters if it can.
+  form.append('prompt', 'Old Hindi film songs: Lag Jaa Gale, Kishore Kumar, Lata Mangeshkar, Mohammed Rafi.');
+  const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions',
+    { method: 'POST', headers: { authorization: 'Bearer ' + env.GROQ_KEY }, body: form }).catch(() => null);
+  if (!res || !res.ok) {
+    console.error('transcribe: groq', res && res.status);
+    await refund(env, user, 'chats');
+    return json({ error: 'ai_down' }, 503);
+  }
+  const text = clip((await res.json().catch(() => ({}))).text, 200).trim();
+  return json({ text });
 }
 
 /** Moods for up to 30 songs: from the shared cache, the rest asked once. */

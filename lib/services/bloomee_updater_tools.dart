@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/services/app_updater.dart' show forDevice, notesSince, requiredTagIn;
 import 'dart:developer';
 import 'dart:io';
@@ -270,7 +271,8 @@ String? extractUpUrl(Map<String, dynamic> data) {
         return element["browser_download_url"].toString();
       }
     } else if (element["browser_download_url"].toString().contains("android")) {
-      if (Platform.isAndroid) {
+      if (Platform.isAndroid &&
+          forThisEdition(element["browser_download_url"].toString())) {
         return element["browser_download_url"].toString();
       }
     } else {

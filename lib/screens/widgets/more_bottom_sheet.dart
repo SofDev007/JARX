@@ -1,3 +1,4 @@
+import 'package:Bloomee/core/edition.dart';
 import 'dart:ui';
 
 import 'package:Bloomee/screens/widgets/tip_overlay.dart';
@@ -400,8 +401,11 @@ class _TrackOptionsBottomSheet extends StatelessWidget {
                               onTap: (ctx) {
                                 Navigator.pop(ctx);
                                 onRemoveFromQueue!();
-                                SnackbarService.showMessage(
-                                    l10n.snackbarRemovedFromQueue(song.title));
+                                // MOM edition: the Yes / No question instead.
+                                if (!kMomEdition) {
+                                  SnackbarService.showMessage(
+                                      l10n.snackbarRemovedFromQueue(song.title));
+                                }
                               },
                             ),
                           ],

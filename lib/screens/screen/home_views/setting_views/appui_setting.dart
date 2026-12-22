@@ -1,3 +1,4 @@
+import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/blocs/settings_cubit/cubit/settings_cubit.dart';
 import 'package:Bloomee/core/di/service_locator.dart';
 import 'package:Bloomee/plugins/blocs/chart/chart_bloc.dart';
@@ -117,6 +118,7 @@ class _AppUISettingsState extends State<AppUISettings> {
               SettingSectionHeader(label: l10n.settingsHomeScreen),
               SettingCard(
                 children: [
+                  if (!kMomEdition) // MOM edition: no layout picker
                   SettingNavTile(
                     icon: MingCute.layout_4_line,
                     title: l10n.homeLayoutSetting,

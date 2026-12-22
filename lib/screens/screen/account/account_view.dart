@@ -6,6 +6,7 @@ import 'package:Bloomee/core/theme/app_theme.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/screens/widgets/birthday/birthday_sheet.dart';
 import 'package:Bloomee/services/birthday/birthday.dart';
+import 'package:Bloomee/services/family_link.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -82,6 +83,27 @@ class AccountView extends StatelessWidget {
                   : '${birthdayLabel(b)}. Tap to change or remove.',
               onTap: () => showBirthdaySheet(context),
             ),
+          ),
+          // Family link: shown only while the owner has linked this account.
+          ValueListenableBuilder<(String, String)?>(
+            valueListenable: FamilyLink.link,
+            builder: (context, l, _) => l == null || l.$1 != 'active'
+                ? const SizedBox.shrink()
+                : _Tile(
+                    icon: Icons.family_restroom_rounded,
+                    title: 'Linked to ${l.$2}',
+                    subtitle: FamilyLink.linkedText(l.$2),
+                    onTap: () async {
+                      if (await _confirm(
+                          context,
+                          'Unlink from ${l.$2}?',
+                          '${l.$2} will no longer be able to play songs on '
+                              'this phone.',
+                          'Unlink')) {
+                        await FamilyLink.unlink();
+                      }
+                    },
+                  ),
           ),
           _Tile(
             icon: Icons.logout_rounded,

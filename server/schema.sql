@@ -116,3 +116,11 @@ CREATE TABLE IF NOT EXISTS messages (
   seen_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS messages_user ON messages (user_id, delivered_at);
+
+-- Family link (src/family.js): status pending until they tap Allow.
+CREATE TABLE IF NOT EXISTS family_links (
+  member_id TEXT PRIMARY KEY,
+  guardian_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);

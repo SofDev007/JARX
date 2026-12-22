@@ -11,6 +11,7 @@ import * as remote from './remote.js';
 import * as jam from './jam.js';
 import * as health from './health.js';
 import * as gifts from './gifts.js';
+import * as family from './family.js';
 
 // The account's Durable Object (remote control between its phones), and one
 // per Jam (listen together).
@@ -398,6 +399,7 @@ async function route(req, env) {
       await env.DB.batch(['user_data', 'sessions', 'ai_usage', 'ai_reports', 'problem_reports', 'play_health', 'messages'].map((t) =>
         env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id))
         .concat(env.DB.prepare('DELETE FROM gifts WHERE from_user = ?').bind(user.id))
+        .concat(env.DB.prepare('DELETE FROM family_links WHERE member_id = ? OR guardian_id = ?').bind(user.id, user.id))
         .concat(user.status === 'banned'
           // A ban outlives the account: keep a bare record so signing in
           // again is refused (name and photo are dropped).
@@ -412,6 +414,8 @@ async function route(req, env) {
       return ai.chat(req, env, user);
     case 'POST /ai/tags':
       return ai.tags(req, env, user);
+    case 'POST /ai/transcribe':
+      return ai.transcribe(req, env, user);
     case 'POST /ai/report':
       return ai.report(req, env, user);
     case 'POST /jam':
@@ -426,6 +430,18 @@ async function route(req, env) {
       return health.flagsFor(env, user, isAdmin);
     case 'GET /inbox':
       return inbox(env, user);
+    case 'GET /family':
+      return family.mine(env, user);
+    case 'POST /family/allow':
+      return family.allow(env, user);
+    case 'POST /family/unlink':
+      return family.unlink(env, user);
+    case 'GET /admin/family':
+      return isAdmin ? family.list(env, user) : json({ error: 'not_admin' }, 403);
+    case 'POST /admin/family':
+      return isAdmin ? family.add(req, env, user) : json({ error: 'not_admin' }, 403);
+    case 'POST /admin/family/remove':
+      return isAdmin ? family.remove(req, env, user) : json({ error: 'not_admin' }, 403);
     case 'POST /inbox/seen':
       return inboxSeen(req, env, user);
     case 'GET /admin/messages':

@@ -353,7 +353,11 @@ class Account {
     final req = http.Request(method,
         Uri.parse('$jarxServer$path').replace(queryParameters: query))
       ..headers.addAll(await _headers(token));
-    if (body != null) {
+    if (body is List<int>) {
+      // Raw audio (voice search, POST /ai/transcribe).
+      req.headers['content-type'] = 'audio/mp4';
+      req.bodyBytes = body;
+    } else if (body != null) {
       req.headers['content-type'] = 'application/json';
       req.body = jsonEncode(body);
     }

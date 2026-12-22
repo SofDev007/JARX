@@ -1,3 +1,5 @@
+import 'package:Bloomee/core/edition.dart';
+import 'package:Bloomee/screens/widgets/mom_ask.dart';
 import 'dart:async';
 
 import 'package:Bloomee/screens/widgets/tip_overlay.dart';
@@ -120,8 +122,15 @@ class _AudioPlayerViewState extends State<AudioPlayerView>
           IconButton(
             onPressed: () => showMoreBottomSheet(
                 context, musicPlayer.currentMedia,
-                onRemoveFromQueue: () => musicPlayer
-                    .removeQueueItemAt(musicPlayer.currentQueueIndex)),
+                onRemoveFromQueue: () async {
+                  // MOM edition: asks first, in plain words.
+                  if (kMomEdition &&
+                      !await askRemoveFromList(
+                          context, musicPlayer.currentMedia.title)) {
+                    return;
+                  }
+                  musicPlayer.removeQueueItemAt(musicPlayer.currentQueueIndex);
+                }),
             icon: const Icon(MingCute.more_2_fill,
                 size: 25, color: Default_Theme.primaryColor1),
           )

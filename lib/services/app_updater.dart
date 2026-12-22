@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/services/bloomee_updater_tools.dart'
     show isUpdateAvailable;
 
@@ -55,8 +56,12 @@ const requiredMarker = '<!-- jarx:required -->';
 /// `jarx_android_…apk`, the laptop only those with a `…windows…` installer.
 /// Phone and laptop share build numbers, so a laptop-only release never
 /// offers phones an update (or blocks them when compulsory), and back.
-bool forDevice(Map r, String os) => (r['assets'] as List? ?? const [])
-    .any((a) => '${(a as Map)['name']}'.toLowerCase().contains(os));
+/// Each edition also has its own channel (see [forThisEdition]).
+bool forDevice(Map r, String os) =>
+    (r['assets'] as List? ?? const []).any((a) {
+      final name = '${(a as Map)['name']}';
+      return name.toLowerCase().contains(os) && forThisEdition(name);
+    });
 
 /// Whether release [tag] (`v2.1.5+43`) is newer than the installed
 /// [version] + [build]: the version decides first, then the build. Rounds

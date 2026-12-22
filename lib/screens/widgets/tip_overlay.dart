@@ -1,3 +1,4 @@
+import 'package:Bloomee/core/edition.dart';
 // The tip bubble: dims the screen except the button, rings it, and pops a
 // bubble with an arrow next to it. A tap anywhere closes it. Screens wrap
 // the button in [TipAnchor]; tips without a button (e.g. "queued songs
@@ -24,6 +25,7 @@ class Tips {
   /// [id] could show now: after a short pause the most important tip
   /// offered meanwhile shows (if the rules allow one).
   static void offer(String id) {
+    if (kMomEdition) return; // MOM edition: no tips at all
     _offered.add(id);
     _wait?.cancel();
     _wait = Timer(const Duration(milliseconds: 900), _decide);

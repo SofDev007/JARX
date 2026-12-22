@@ -11,11 +11,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show min;
 
+import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/core/models/exported.dart';
 import 'package:Bloomee/core/models/media_playlist_model.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/services/account/account.dart';
 import 'package:Bloomee/services/bloomee_player.dart';
+import 'package:Bloomee/services/mom_plays.dart';
 import 'package:Bloomee/services/plugin_cache_codec.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -152,6 +154,10 @@ class RemoteControl {
     devices.value = const [];
   }
 
+  /// Drop the socket; it reconnects in 5 s (the family link changed, so the
+  /// server puts this phone in another room).
+  void reconnect() => _ws?.close();
+
   /// Reconnect now instead of waiting for the next retry (the devices sheet
   /// opened).
   void wake() {
@@ -278,12 +284,24 @@ class RemoteControl {
   Future<void> _run(Map<String, dynamic> m) async {
     final p = _player;
     if (p == null) return;
-    final from = (m['from'] as String?) ?? 'Your other phone';
-    List<Track> tracks() => [
-          for (final t in (m['tracks'] as List? ?? const []))
-            if (t is Map) trackFromJson(t.cast<String, dynamic>())
-        ];
+    // Family link: the owner plays for this phone ("Arnav played … for you").
+    final family = m['family'] == true;
+    final who = '${m['who'] ?? ''}'.trim();
+    final from = family && who.isNotEmpty
+        ? who
+        : (m['from'] as String?) ?? 'Your other phone';
+    List<Track> tracks() {
+      final list = [
+        for (final t in (m['tracks'] as List? ?? const []))
+          if (t is Map) trackFromJson(t.cast<String, dynamic>())
+      ];
+      // Songs sent through the family link don't count as hers.
+      if (family) MomPlays.familyIds.addAll(list.map((t) => t.id));
+      return list;
+    }
+
     int n(String k) => (m[k] as num?)?.toInt() ?? 0;
+    const you = kMomEdition ? 'for you, mummy' : 'for you';
     void say(String text) => SnackbarService.showMessage(text);
     switch (m['cmd']) {
       case 'play':
@@ -311,7 +329,9 @@ class RemoteControl {
             Playlist(tracks: list, title: (m['title'] as String?) ?? from),
             idx: idx,
             doPlay: true);
-        say('Playing ${list[idx].title}, sent from $from');
+        say(family
+            ? '$from played ${list[idx].title} $you'
+            : 'Playing ${list[idx].title}, sent from $from');
       case 'add':
         final list = tracks();
         await p.addQueueTracks(list);
@@ -323,7 +343,9 @@ class RemoteControl {
         }
         if (list.isNotEmpty) say('${list.first.title} plays next ($from)');
       case 'controlled':
-        say('$from is controlling your music');
+        say(family
+            ? '$from is playing songs $you'
+            : '$from is controlling your music');
       case 'handoff':
         // Send our songs to the phone that asked, then go quiet.
         final queue = p.queueTracks;

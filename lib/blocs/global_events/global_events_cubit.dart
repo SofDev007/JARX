@@ -1,6 +1,7 @@
 import 'dart:developer';
 
 import 'package:Bloomee/core/constants/setting_keys.dart';
+import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/services/app_updater.dart';
 import 'package:Bloomee/services/bloomee_updater_tools.dart';
 import 'package:Bloomee/services/db/dao/settings_dao.dart';
@@ -60,6 +61,10 @@ class GlobalEventsCubit extends Cubit<GlobalEventsState> {
       UpdateGate.showTour();
       return;
     }
+
+    // MOM edition: updates stay quiet (no "What's new", no pop-up); the
+    // update still waits in the bell, and a compulsory one still blocks.
+    if (kMomEdition) return;
 
     if (updates['changelogs'] != null) {
       emit(WhatIsNewState(changeLogs: updates['changelogs']));
