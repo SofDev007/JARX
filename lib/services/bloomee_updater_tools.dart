@@ -266,13 +266,17 @@ String? extractUpUrl(Map<String, dynamic> data) {
 
   for (var element in (data["assets"] as List)) {
     // urls.add(element["browser_download_url"]);
+    final url = element["browser_download_url"].toString();
+    if (kMomEdition || isMomApk(url)) {
+      if (kMomEdition && isMomApk(url) && Platform.isAndroid) return url;
+      continue;
+    }
     if (element["browser_download_url"].toString().contains("windows")) {
       if (Platform.isWindows) {
         return element["browser_download_url"].toString();
       }
     } else if (element["browser_download_url"].toString().contains("android")) {
-      if (Platform.isAndroid &&
-          forThisEdition(element["browser_download_url"].toString())) {
+      if (Platform.isAndroid) {
         return element["browser_download_url"].toString();
       }
     } else {

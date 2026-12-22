@@ -56,11 +56,13 @@ const requiredMarker = '<!-- jarx:required -->';
 /// `jarx_android_…apk`, the laptop only those with a `…windows…` installer.
 /// Phone and laptop share build numbers, so a laptop-only release never
 /// offers phones an update (or blocks them when compulsory), and back.
-/// Each edition also has its own channel (see [forThisEdition]).
-bool forDevice(Map r, String os) =>
+/// Each edition has its own channel: the MOM edition sees only MOM APKs
+/// (see [isMomApk]), the main app never sees them.
+bool forDevice(Map r, String os, {bool mom = kMomEdition}) =>
     (r['assets'] as List? ?? const []).any((a) {
       final name = '${(a as Map)['name']}';
-      return name.toLowerCase().contains(os) && forThisEdition(name);
+      if (mom) return os == 'android' && isMomApk(name);
+      return name.toLowerCase().contains(os) && !isMomApk(name);
     });
 
 /// Whether release [tag] (`v2.1.5+43`) is newer than the installed

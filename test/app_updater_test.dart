@@ -1,7 +1,6 @@
 // The update text: the build you have, the latest build (date and notes),
 // then the other builds you skipped.
 
-import 'package:Bloomee/core/edition.dart';
 import 'package:Bloomee/services/app_updater.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -145,17 +144,21 @@ Check your download
     expect(forDevice(both, 'android') && forDevice(both, 'windows'), isTrue);
     expect(forDevice({'tag_name': 'v1+1'}, 'android'), isFalse);
     // The MOM edition has its own channel: the main app never sees it.
-    final mom = {'assets': [asset('jarx_android_v2.4.8-mom+67_arm64-v8a.apk')]};
+    final mom = {'assets': [asset('jarx_mom_v2.4.8+67_arm64-v8a.apk')]};
     expect(forDevice(mom, 'android'), isFalse);
   });
 
   test('MOM and main releases never cross', () {
-    const mom = 'jarx_android_v2.4.8-mom+67_arm64-v8a.apk';
-    const main = 'jarx_android_v2.4.9+68_arm64-v8a.apk';
-    expect(forThisEdition(mom, mom: true), isTrue);
-    expect(forThisEdition(main, mom: true), isFalse);
-    expect(forThisEdition(main, mom: false), isTrue);
-    expect(forThisEdition(mom, mom: false), isFalse);
+    asset(String n) => {'name': n};
+    final mom = {'assets': [asset('jarx_mom_v2.4.8+67_arm64-v8a.apk')]};
+    final main = {'assets': [asset('jarx_android_v2.4.9+68_arm64-v8a.apk')]};
+    expect(forDevice(mom, 'android', mom: true), isTrue);
+    expect(forDevice(main, 'android', mom: true), isFalse);
+    expect(forDevice(main, 'android', mom: false), isTrue);
+    expect(forDevice(mom, 'android', mom: false), isFalse);
+    expect(forDevice(mom, 'windows', mom: true), isFalse);
+    // Phones on 66 and older match any file with "android" in its name.
+    expect(mom['assets']!.first['name']!.contains('android'), isFalse);
     expect(isNewerTag('v2.4.8-mom+68', '2.4.8-MOM', 67), isTrue);
     expect(isNewerTag('v2.4.8-mom+67', '2.4.8-MOM', 67), isFalse);
   });

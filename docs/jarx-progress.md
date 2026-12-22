@@ -323,7 +323,8 @@ android-arm64 --build-number 67 --dart-define=JARX_EDITION=mom`, versionName
   adds MUMMY_RULE (only "mummy", creator Arnav).
 - **Own update channel:** MOM sees only release files with "mom" in the name
   (`forThisEdition`), the main app never sees them. Tag `v2.4.8-mom+67`,
-  APK `jarx_android_v2.4.8-mom+67_arm64-v8a.apk`. Next main build = 2.4.9+68.
+  APK `jarx_mom_v2.4.8+67_arm64-v8a.apk`. Next main build = 2.4.9+68.
+  MOM file names must start with `jarx_mom_` and never contain "android" (66 and older take any "android" file as their update).
 - **Family link** (all editions, server `server/src/family.js`, migration
   `0005_family.sql`): /admin › Family links a JARX user by email; they get
   "Arnav wants to link to your phone" (Allow / Not now); Settings › Account
