@@ -62,7 +62,10 @@ export class Remote {
   async join(ws, id, model, owner = '', room = '', who = '') {
     for (const old of this.ctx.getWebSockets(id)) old.close(4000, 'replaced');
     model = str(model, 60);
-    const label = await this.ctx.storage.get('label:' + model);
+    // Names are per account: two people in one room may have the same phone
+    // model. The room owner's older names were stored by model alone.
+    const label = await this.ctx.storage.get(`label:${owner}:${model}`)
+      ?? (owner === room ? await this.ctx.storage.get('label:' + model) : undefined);
     // A linked person's phone: only while the link is still allowed (closes
     // the race with an unlink that happened during connecting).
     if (owner && room && owner !== room && !(await linked(this.env, owner, room))) {
@@ -116,8 +119,10 @@ export class Remote {
       if (!reaches(me, a)) return;
       if (a.owner !== me.owner && !(await linked(this.env, a.owner, me.owner))) return;
       const label = str(m.name, 30).trim();
-      if (label && label !== a.model) await this.ctx.storage.put('label:' + a.model, label);
-      else await this.ctx.storage.delete('label:' + a.model);
+      const key = `label:${a.owner}:${a.model}`;
+      if (label && label !== a.model) await this.ctx.storage.put(key, label);
+      else await this.ctx.storage.delete(key);
+      if (a.owner === a.room) await this.ctx.storage.delete('label:' + a.model);
       target.serializeAttachment({ ...a, name: label || a.model });
       this.broadcast();
     }

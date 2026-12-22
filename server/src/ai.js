@@ -406,7 +406,19 @@ export async function chat(req, env, user) {
  *  when the phone's own recognizer heard nothing (MOM edition). Groq
  *  Whisper turns it into words; the audio is not kept. */
 export async function transcribe(req, env, user) {
-  const audio = await req.arrayBuffer();
+  const MAX = 1024 * 1024;
+  if (Number(req.headers.get('content-length') || 0) > MAX || !req.body) return json({ error: 'bad_body' }, 400);
+  // Count while reading, so a missing or false length cannot get past the cap.
+  const parts = []; let size = 0;
+  const reader = req.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX) { await reader.cancel(); return json({ error: 'bad_body' }, 400); }
+    parts.push(value);
+  }
+  const audio = await new Blob(parts).arrayBuffer();
   if (!audio.byteLength || audio.byteLength > 1024 * 1024) return json({ error: 'bad_body' }, 400);
   if (!env.GROQ_KEY) return json({ error: 'ai_down' }, 503);
   if (!(await spend(env, user, 'chats', Number(env.AI_DAILY_LIMIT) || 100))) return json({ error: 'ai_limit' }, 429);
