@@ -626,7 +626,7 @@ function renderMessages(m) {
 }
 // ---- Family link (family.js) ----
 function renderFamily(m) {
-  m.append(head('Family', 'Link someone\'s JARX to your phones, so you can play songs on their phone. They must tap Allow in their JARX first, ' +
+  m.append(head('Family', 'Link someone’s JARX to your phones, so you can play songs on their phone. They must tap Allow in their JARX first, ' +
     'can unlink any time, and see only their own phones. Their library stays theirs.'));
   var f = el('div', 'card'), lab = el('label', 'f', 'Their Google email (they must have signed in to JARX once)'), inp = el('input');
   inp.id = 'famEmail'; inp.type = 'email'; inp.placeholder = 'name@gmail.com'; lab.htmlFor = 'famEmail';

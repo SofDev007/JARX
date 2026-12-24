@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './src/index.js';
+import { adminPage } from './src/admin_page.js';
 
 // D1's API over node:sqlite.
 const db = new DatabaseSync(':memory:');
@@ -760,4 +761,7 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   assert.equal((await call('GET', '/gift/' + g.body.id, { token: p1 })).status, 404, 'gone after 60 days');
   assert.match((await call('GET', '/privacy')).body, /Song gifts/);
 }
+// The admin page's inline script must parse, or the whole console freezes.
+for (const m of adminPage(env, '').matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)) new Function(m[1]);
+
 console.log('all server checks passed');
