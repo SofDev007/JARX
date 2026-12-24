@@ -762,6 +762,7 @@ assert.equal((await call('GET', '/remote')).status, 401, 'signed out');
   assert.match((await call('GET', '/privacy')).body, /Song gifts/);
 }
 // The admin page's inline script must parse, or the whole console freezes.
+assert.ok(adminPage(env, '').includes('[hidden]{display:none!important}'), 'signed-out console must stay hidden');
 for (const m of adminPage(env, '').matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)) new Function(m[1]);
 
 console.log('all server checks passed');

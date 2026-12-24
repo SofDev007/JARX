@@ -51,6 +51,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .row{display:flex;align-items:center;gap:10px}.sp{flex:1}
 .muted{color:var(--muted)}.faint{color:var(--faint)}
 /* shell */
+[hidden]{display:none!important}
 .shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
 aside{position:sticky;top:0;height:100vh;border-right:1px solid var(--border);background:var(--surface);padding:18px 12px;display:flex;flex-direction:column;gap:4px}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px}
