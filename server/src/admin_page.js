@@ -629,7 +629,7 @@ function renderMessages(m) {
 function renderFamily(m) {
   m.append(head('Family', 'Link someone’s JARX to your phones, so you can play songs on their phone. They must tap Allow in their JARX first, ' +
     'can unlink any time, and see only their own phones. Their library stays theirs.'));
-  var f = el('div', 'card'), lab = el('label', 'f', 'Their Google email (they must have signed in to JARX once)'), inp = el('input');
+  var f = el('div', 'card'), lab = el('label', 'f', 'Their Google email (they must have signed in to JARX once)'), inp = el('input', 'input');
   inp.id = 'famEmail'; inp.type = 'email'; inp.placeholder = 'name@gmail.com'; lab.htmlFor = 'famEmail';
   var t = el('div', 'tags'); t.append(btn('btn', 'Link', 'i-users', function () {
     var e = inp.value.trim(); if (!e) { inp.focus(); return toast('Write their email first'); }
