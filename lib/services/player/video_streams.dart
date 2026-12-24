@@ -1,5 +1,6 @@
 // Music videos for songs from the YouTube Video plugin (only those; songs
-// from YouTube Music or other sources don't offer the video).
+// from YouTube Music or other sources don't offer the video), and in the MOM
+// edition for YouTube Music songs too.
 //
 // The plugin (v6 and later) answers "<videoId>#video" with YouTube's HLS
 // playlist: the picture alone, 144p to 1080p, for the whole video. Older
@@ -9,6 +10,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:Bloomee/core/di/service_locator.dart';
+import 'package:Bloomee/core/edition.dart';
+import 'package:Bloomee/services/db/legacy/legacy_media_id_mapper.dart'
+    show pluginYtMusicId;
 import 'package:Bloomee/core/models/exported.dart';
 import 'package:Bloomee/plugins/errors/plugin_exceptions.dart';
 import 'package:Bloomee/plugins/utils/media_id.dart';
@@ -51,25 +55,53 @@ class VideoStream {
   String get label => '${height}p';
 }
 
-/// Whether [track] offers "Play video": only songs found with the YouTube
-/// Video plugin (the user's rule), not YouTube Music or any other source.
-bool hasVideo(Track track) =>
-    tryParseMediaId(track.id)?.pluginId == ytVideoPlugin;
+/// Whether [track] offers "Play video": songs found with the YouTube Video
+/// plugin (the user's rule), not YouTube Music or any other source. The MOM
+/// edition searches YouTube Music, so there its songs offer it too (same
+/// YouTube video id, played through the YouTube Video plugin).
+bool hasVideo(Track track, {bool mom = kMomEdition}) {
+  final m = tryParseMediaId(track.id);
+  if (m == null) return false;
+  if (m.pluginId == ytVideoPlugin) return true;
+  return mom &&
+      m.pluginId == pluginYtMusicId &&
+      RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(m.localId);
+}
 
 /// YouTube's format codes (itag) with a picture, by height.
 const _itagHeight = {
-  17: 144, 160: 144, 278: 144, 394: 144,
-  133: 240, 242: 240, 395: 240,
-  18: 360, 134: 360, 243: 360, 396: 360,
-  135: 480, 244: 480, 397: 480,
-  22: 720, 136: 720, 247: 720, 298: 720, 302: 720, 398: 720,
-  137: 1080, 248: 1080, 299: 1080, 303: 1080, 399: 1080,
+  17: 144,
+  160: 144,
+  278: 144,
+  394: 144,
+  133: 240,
+  242: 240,
+  395: 240,
+  18: 360,
+  134: 360,
+  243: 360,
+  396: 360,
+  135: 480,
+  244: 480,
+  397: 480,
+  22: 720,
+  136: 720,
+  247: 720,
+  298: 720,
+  302: 720,
+  398: 720,
+  137: 1080,
+  248: 1080,
+  299: 1080,
+  303: 1080,
+  399: 1080,
 };
 
 /// The video files among the plugin's streams, lowest first, one per
 /// height. The plugin labels a stream by its sound ("aac"), so the picture
 /// is told by YouTube's own `mime` and `itag` in the link.
-List<VideoStream> videoStreamsOf(Iterable<(String url, Map<String, String>?)> s) {
+List<VideoStream> videoStreamsOf(
+    Iterable<(String url, Map<String, String>?)> s) {
   final byHeight = <int, VideoStream>{};
   for (final (url, headers) in s) {
     final uri = Uri.tryParse(url);
@@ -217,13 +249,15 @@ Future<List<Caption>> captionsFor(CaptionTrack track) async {
     for (final l in utf8
         .decode(list.bodyBytes, allowMalformed: true)
         .split(RegExp(r'\r?\n')))
-      if (l.trim().isNotEmpty && !l.startsWith('#')) track.url.resolve(l.trim()),
+      if (l.trim().isNotEmpty && !l.startsWith('#'))
+        track.url.resolve(l.trim()),
   ];
-  final parts = await Future.wait(files.map(
-      (u) => http.get(u).timeout(const Duration(seconds: 15)).then((r) =>
-          r.statusCode == 200
-              ? utf8.decode(r.bodyBytes, allowMalformed: true)
-              : '')));
+  final parts = await Future.wait(files.map((u) => http
+      .get(u)
+      .timeout(const Duration(seconds: 15))
+      .then((r) => r.statusCode == 200
+          ? utf8.decode(r.bodyBytes, allowMalformed: true)
+          : '')));
   return WebVTTCaptionFile(parts.join('\n\n')).captions;
 }
 
@@ -247,8 +281,8 @@ class VideoSource {
 Future<List<StreamSource>> _streams(String id) async {
   final res = await ServiceLocator.pluginService.execute(
     pluginId: ytVideoPlugin,
-    request:
-        PluginRequest.contentResolver(ContentResolverCommand.getStreams(id: id)),
+    request: PluginRequest.contentResolver(
+        ContentResolverCommand.getStreams(id: id)),
   );
   return res.maybeWhen(streams: (s) => s, orElse: () => const []);
 }

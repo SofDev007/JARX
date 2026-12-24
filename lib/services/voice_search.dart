@@ -21,18 +21,160 @@ const _cancelled = '\u0000cancelled';
 bool usableWords(String? s) =>
     s != null && RegExp(r'\p{L}.*\p{L}', unicode: true).hasMatch(s.trim());
 
-/// What she said, or null (cancelled, or nothing heard).
+/// What she said in Latin letters, or null (cancelled, or nothing heard).
+/// Indian English writes Hindi words the way YouTube Music titles do
+/// ("mere sapno ki rani"); anything still in Devanagari is romanized.
 Future<String?> listenForSong(BuildContext context) async {
   String? words;
   try {
     words = await _app.invokeMethod<String>(
-        'listen', {'lang': 'hi-IN', 'prompt': 'Say a song name, mummy'});
+        'listen', {'lang': 'en-IN', 'prompt': 'Say a song name, mummy'});
   } catch (_) {}
   if (words == _cancelled) return null;
-  if (usableWords(words)) return words!.trim();
+  if (usableWords(words)) return romanize(words!.trim());
   if (!context.mounted) return null;
-  return _whisper(context);
+  final w = await _whisper(context);
+  return w == null ? null : romanize(w);
 }
+
+const _vowels = {
+  'अ': 'a',
+  'आ': 'a',
+  'इ': 'i',
+  'ई': 'i',
+  'उ': 'u',
+  'ऊ': 'u',
+  'ऋ': 'ri',
+  'ए': 'e',
+  'ऐ': 'ai',
+  'ओ': 'o',
+  'औ': 'au',
+  'ऑ': 'o',
+  'ऍ': 'e',
+};
+const _matras = {
+  'ा': 'a',
+  'ि': 'i',
+  'ी': 'i',
+  'ु': 'u',
+  'ू': 'u',
+  'ृ': 'ri',
+  'े': 'e',
+  'ै': 'ai',
+  'ो': 'o',
+  'ौ': 'au',
+  'ॉ': 'o',
+  'ॅ': 'e',
+};
+const _consonants = {
+  'क': 'k',
+  'ख': 'kh',
+  'ग': 'g',
+  'घ': 'gh',
+  'ङ': 'n',
+  'च': 'ch',
+  'छ': 'chh',
+  'ज': 'j',
+  'झ': 'jh',
+  'ञ': 'n',
+  'ट': 't',
+  'ठ': 'th',
+  'ड': 'd',
+  'ढ': 'dh',
+  'ण': 'n',
+  'त': 't',
+  'थ': 'th',
+  'द': 'd',
+  'ध': 'dh',
+  'न': 'n',
+  'प': 'p',
+  'फ': 'ph',
+  'ब': 'b',
+  'भ': 'bh',
+  'म': 'm',
+  'य': 'y',
+  'र': 'r',
+  'ल': 'l',
+  'व': 'v',
+  'श': 'sh',
+  'ष': 'sh',
+  'स': 's',
+  'ह': 'h',
+  'क़': 'q',
+  'ख़': 'kh',
+  'ग़': 'g',
+  'ज़': 'z',
+  'ड़': 'r',
+  'ढ़': 'rh',
+  'फ़': 'f',
+};
+const _nukta = {
+  'क': 'q',
+  'ख': 'kh',
+  'ग': 'g',
+  'ज': 'z',
+  'ड': 'r',
+  'ढ': 'rh',
+  'फ': 'f'
+};
+
+/// Devanagari in the Latin letters people type song names with
+/// ("मेरे सपनों की रानी" -> "mere sapnon ki rani"); other text is kept.
+// ponytail: rough Hinglish spelling (the word-final and "-CaCa-" schwa
+// dropped), enough for YouTube Music's fuzzy search.
+String romanize(String s) {
+  if (!RegExp(r'[\u0900-\u097F]').hasMatch(s)) return s;
+  final c = s.split('');
+  final out = StringBuffer();
+  for (var i = 0; i < c.length; i++) {
+    final ch = c[i];
+    var cons = _consonants[ch];
+    if (cons != null) {
+      if (i + 1 < c.length && c[i + 1] == '़') {
+        cons = _nukta[ch] ?? cons;
+        i++;
+      }
+      out.write(cons);
+      final next = i + 1 < c.length ? c[i + 1] : '';
+      if (_matras.containsKey(next) || next == '्') continue;
+      // Inherent "a": not at a word's end, nor before a consonant that has
+      // its own vowel after a vowel ("sapnon", not "sapanon").
+      final atEnd = next.isEmpty || !_isDeva(next);
+      final after = i + 2 < c.length ? c[i + 2] : '';
+      final drop = atEnd ||
+          (_consonants.containsKey(next) &&
+              (_matras.containsKey(after) ||
+                  !_isDeva(after) ||
+                  after.isEmpty) &&
+              _hadVowelBefore(c, i));
+      if (!drop) out.write('a');
+    } else if (_matras[ch] != null) {
+      out.write(_matras[ch]);
+    } else if (_vowels[ch] != null) {
+      out.write(_vowels[ch]);
+    } else if (ch == 'ं' || ch == 'ँ') {
+      out.write('n');
+    } else if (ch == 'ः') {
+      out.write('h');
+    } else if (ch == '्' || ch == '़') {
+    } else if (ch == '।' || ch == '॥') {
+      out.write(' ');
+    } else if (ch.codeUnitAt(0) >= 0x0966 && ch.codeUnitAt(0) <= 0x096F) {
+      out.write(ch.codeUnitAt(0) - 0x0966);
+    } else {
+      out.write(ch);
+    }
+  }
+  return out.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+bool _isDeva(String ch) =>
+    ch.isNotEmpty && ch.codeUnitAt(0) >= 0x0900 && ch.codeUnitAt(0) <= 0x097F;
+
+/// Whether the consonant at [i] follows a written or inherent vowel in its
+/// word (so it isn't the word's first letter).
+bool _hadVowelBefore(List<String> c, int i) =>
+    i > 0 && _isDeva(c[i - 1]) && !'ंँ्'.contains(c[i - 1]);
 
 /// Records up to 6 s (Stop ends it sooner) and asks the server.
 Future<String?> _whisper(BuildContext context) async {
@@ -70,8 +212,8 @@ Future<String?> _whisper(BuildContext context) async {
     hint.value = 'Searching on YouTube Music…';
     try {
       final bytes = await File(path).readAsBytes();
-      final res = await Account.instance
-          .api('POST', '/ai/transcribe', body: bytes);
+      final res =
+          await Account.instance.api('POST', '/ai/transcribe', body: bytes);
       if (res != null && res.statusCode == 200) {
         final t = '${(jsonDecode(res.body) as Map)['text'] ?? ''}'.trim();
         if (usableWords(t)) text = t;
@@ -119,7 +261,11 @@ class _VoiceOverlay extends StatelessWidget {
                         Default_Theme.accentColor2,
                         Color(0xFFA3123A)
                       ],
-                      stops: [0, 0.55, 1]),
+                      stops: [
+                        0,
+                        0.55,
+                        1
+                      ]),
                   boxShadow: [
                     BoxShadow(color: Color(0x88FE385E), blurRadius: 40)
                   ],
@@ -132,7 +278,8 @@ class _VoiceOverlay extends StatelessWidget {
             ValueListenableBuilder<String>(
               valueListenable: hint,
               builder: (_, h, __) => Text(h,
-                  style: const TextStyle(fontSize: 17, color: Color(0xFF9C8F9E))),
+                  style:
+                      const TextStyle(fontSize: 17, color: Color(0xFF9C8F9E))),
             ),
             const SizedBox(height: 30),
             OutlinedButton(

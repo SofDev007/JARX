@@ -68,7 +68,8 @@ class MomPlays {
     if (_hidden != null) return _hidden!;
     try {
       final raw = await _db.getSettingStr(_hiddenKey);
-      _hidden = raw == null ? {} : {for (final i in jsonDecode(raw) as List) '$i'};
+      _hidden =
+          raw == null ? {} : {for (final i in jsonDecode(raw) as List) '$i'};
     } catch (_) {
       _hidden = {};
     }
@@ -98,7 +99,27 @@ class MomPlays {
     final plays = await _load();
     if (plays.isEmpty) return const [];
     final ids = rankPlays(plays, DateTime.now().millisecondsSinceEpoch ~/ 1000);
-    final tracks = await TrackDAO(DBProvider.db).getTracksByMediaIds(ids.toSet());
-    return [for (final id in ids) if (tracks[id] case final t?) t];
+    final tracks =
+        await TrackDAO(DBProvider.db).getTracksByMediaIds(ids.toSet());
+    return [
+      for (final id in ids)
+        if (tracks[id] case final t?) t
+    ];
+  }
+}
+
+/// MOM: whether the Search screen shows the JioSaavn chip (developer page
+/// checkbox, off by default). Hiding the chip changes nothing else: the
+/// JioSaavn fallback for songs YouTube can't play keeps working.
+class MomJioSaavnChip {
+  static final shown = ValueNotifier<bool>(false);
+  static const _key = 'momShowJioSaavn';
+
+  static Future<void> load() async => shown.value =
+      (await SettingsDAO(DBProvider.db).getSettingStr(_key)) == '1';
+
+  static Future<void> set(bool on) async {
+    shown.value = on;
+    await SettingsDAO(DBProvider.db).putSettingStr(_key, on ? '1' : '0');
   }
 }

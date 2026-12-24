@@ -40,7 +40,8 @@ import 'package:Bloomee/screens/widgets/sign_board_widget.dart';
 import 'package:Bloomee/screens/widgets/song_tile.dart';
 import 'package:Bloomee/src/rust/api/plugin/commands.dart';
 import 'package:Bloomee/services/db/legacy/legacy_media_id_mapper.dart'
-    show pluginYtMusicId;
+    show pluginJisSaavnId, pluginYtMusicId;
+import 'package:Bloomee/services/mom_plays.dart' show MomJioSaavnChip;
 import 'package:Bloomee/src/rust/api/plugin/plugin_info.dart';
 import 'package:Bloomee/src/rust/api/plugin/models.dart' as plugin_models;
 import 'package:Bloomee/screens/widgets/jarx_loading_indicator.dart';
@@ -82,6 +83,7 @@ class _SearchScreenState extends State<SearchScreen> {
     // Christmas snow falls on Search only while typing (suggestions open),
     // not over the results.
     _isSuggestionPanelOpenNotifier.addListener(_snowWhileTyping);
+    if (kMomEdition) MomJioSaavnChip.load();
 
     _searchFocusNode.addListener(() {
       if (_searchFocusNode.hasFocus) {
@@ -665,114 +667,127 @@ class _PluginsGlassyBoxSliver extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SliverToBoxAdapter(
-      child: BlocBuilder<PluginBloc, PluginState>(
-        buildWhen: (prev, curr) =>
-            prev.loadedContentResolvers != curr.loadedContentResolvers,
-        builder: (context, pluginState) {
-          final resolvers = pluginState.loadedContentResolvers;
+      child: ValueListenableBuilder<bool>(
+        valueListenable: MomJioSaavnChip.shown,
+        builder: (context, showJioSaavn, _) =>
+            BlocBuilder<PluginBloc, PluginState>(
+          buildWhen: (prev, curr) =>
+              prev.loadedContentResolvers != curr.loadedContentResolvers,
+          builder: (context, pluginState) {
+            // MOM: no JioSaavn chip unless the developer page turns it on.
+            final resolvers = pluginState.loadedContentResolvers
+                .where((p) =>
+                    !kMomEdition ||
+                    showJioSaavn ||
+                    p.manifest.id != pluginJisSaavnId)
+                .toList();
 
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  decoration: BoxDecoration(
-                    color: Default_Theme.primaryColor2.withValues(alpha: 0.04),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.05), width: 1),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            const Icon(MingCute.plugin_2_line,
-                                size: 18, color: Default_Theme.accentColor2),
-                            const SizedBox(width: 8),
-                            Text(
-                              AppLocalizations.of(context)!.searchSources,
-                              style: Default_Theme.secondoryTextStyleMedium
-                                  .copyWith(
-                                fontSize: 12,
-                                letterSpacing: 1.5,
-                                fontWeight: FontWeight.w800,
-                                color: Default_Theme.primaryColor1
-                                    .withValues(alpha: 0.7),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (resolvers.isEmpty)
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    decoration: BoxDecoration(
+                      color:
+                          Default_Theme.primaryColor2.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          width: 1),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
-                          child: Text(
-                            AppLocalizations.of(context)!.searchNoPlugins,
-                            style: TextStyle(
-                                color: Default_Theme.primaryColor1
-                                    .withValues(alpha: 0.4),
-                                fontStyle: FontStyle.italic),
-                          ),
-                        )
-                      else
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
                           padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: TipAnchor(
-                              id: 'T9',
-                              child: Row(
-                                children: resolvers
-                                    .map((plugin) => Padding(
-                                          padding:
-                                              const EdgeInsets.only(right: 10),
-                                          child: _PluginChip(
-                                            plugin: plugin,
-                                            activePluginNotifier:
-                                                activePluginNotifier,
-                                            onTap: () {
-                                              final id = plugin.manifest.id;
-                                              if (activePluginNotifier.value ==
-                                                  id) return;
-                                              activePluginNotifier.value = id;
-                                              contentBloc.add(
-                                                  SetActiveContentPlugin(
-                                                      pluginId: id));
-                                              // MOM edition: for this
-                                              // search only, not remembered.
-                                              if (!kMomEdition) {
-                                                context
-                                                    .read<SettingsCubit>()
-                                                    .setSearchPluginId(id);
-                                              }
-                                              if (kMomEdition ||
-                                                  textEditingController
-                                                      .text.isNotEmpty) {
-                                                onPluginChanged();
-                                              }
-                                            },
-                                          ),
-                                        ))
-                                    .toList(),
-                              )),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              const Icon(MingCute.plugin_2_line,
+                                  size: 18, color: Default_Theme.accentColor2),
+                              const SizedBox(width: 8),
+                              Text(
+                                AppLocalizations.of(context)!.searchSources,
+                                style: Default_Theme.secondoryTextStyleMedium
+                                    .copyWith(
+                                  fontSize: 12,
+                                  letterSpacing: 1.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Default_Theme.primaryColor1
+                                      .withValues(alpha: 0.7),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                    ],
+                        const SizedBox(height: 12),
+                        if (resolvers.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 8),
+                            child: Text(
+                              AppLocalizations.of(context)!.searchNoPlugins,
+                              style: TextStyle(
+                                  color: Default_Theme.primaryColor1
+                                      .withValues(alpha: 0.4),
+                                  fontStyle: FontStyle.italic),
+                            ),
+                          )
+                        else
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: TipAnchor(
+                                id: 'T9',
+                                child: Row(
+                                  children: resolvers
+                                      .map((plugin) => Padding(
+                                            padding: const EdgeInsets.only(
+                                                right: 10),
+                                            child: _PluginChip(
+                                              plugin: plugin,
+                                              activePluginNotifier:
+                                                  activePluginNotifier,
+                                              onTap: () {
+                                                final id = plugin.manifest.id;
+                                                if (activePluginNotifier
+                                                        .value ==
+                                                    id) return;
+                                                activePluginNotifier.value = id;
+                                                contentBloc.add(
+                                                    SetActiveContentPlugin(
+                                                        pluginId: id));
+                                                // MOM edition: for this
+                                                // search only, not remembered.
+                                                if (!kMomEdition) {
+                                                  context
+                                                      .read<SettingsCubit>()
+                                                      .setSearchPluginId(id);
+                                                }
+                                                if (kMomEdition ||
+                                                    textEditingController
+                                                        .text.isNotEmpty) {
+                                                  onPluginChanged();
+                                                }
+                                              },
+                                            ),
+                                          ))
+                                      .toList(),
+                                )),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -1367,8 +1382,7 @@ class _OfflineResults extends StatelessWidget {
                             Playlist(tracks: matches, title: 'Offline'),
                             idx: i,
                             doPlay: true),
-                    onOptionsTap: () => showMoreBottomSheet(
-                        context, matches[i],
+                    onOptionsTap: () => showMoreBottomSheet(context, matches[i],
                         showSinglePlay: true),
                   ),
                 ),

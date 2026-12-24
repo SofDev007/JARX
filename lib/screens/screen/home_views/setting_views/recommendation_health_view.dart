@@ -1,4 +1,6 @@
 import 'package:Bloomee/services/tips.dart';
+import 'package:Bloomee/core/edition.dart';
+import 'package:Bloomee/services/mom_plays.dart' show MomJioSaavnChip;
 import 'package:Bloomee/screens/widgets/christmas/shake_tip_preview.dart';
 import 'package:Bloomee/screens/widgets/snackbar.dart';
 import 'package:Bloomee/core/di/service_locator.dart';
@@ -41,6 +43,7 @@ class _RecommendationHealthViewState extends State<RecommendationHealthView> {
   @override
   void initState() {
     super.initState();
+    if (kMomEdition) MomJioSaavnChip.load();
     _load();
   }
 
@@ -114,12 +117,14 @@ class _RecommendationHealthViewState extends State<RecommendationHealthView> {
                         ? 'not enough plays yet'
                         : langs.map((l) => l.name).join(', ')),
             // Every language heard, so a missing one can be checked.
-            for (final e in (_shares.entries.toList()
-              ..sort((a, b) => b.value.compareTo(a.value))))
+            for (final e
+                in (_shares.entries.toList()
+                  ..sort((a, b) => b.value.compareTo(a.value))))
               _Row('  ${e.key.name}', '${(e.value * 100).round()}%'),
           ]),
           const SizedBox(height: 28),
-          const SettingSectionHeader(label: 'Listening time, all phones (for Your corner)'),
+          const SettingSectionHeader(
+              label: 'Listening time, all phones (for Your corner)'),
           SettingCard(children: [
             _Row(
                 'Total',
@@ -176,6 +181,22 @@ class _RecommendationHealthViewState extends State<RecommendationHealthView> {
           const SizedBox(height: 28),
           const SearchSuggestionsSection(),
           const SizedBox(height: 12),
+          if (kMomEdition)
+            ValueListenableBuilder<bool>(
+              valueListenable: MomJioSaavnChip.shown,
+              builder: (context, on, _) => CheckboxListTile(
+                value: on,
+                onChanged: (v) => MomJioSaavnChip.set(v ?? false),
+                activeColor: Default_Theme.accentColor2,
+                title: const Text('Show JioSaavn in Search',
+                    style: TextStyle(color: Default_Theme.primaryColor1)),
+                subtitle: Text(
+                    'Off: the chip is hidden; JioSaavn still plays songs YouTube can\'t.',
+                    style: TextStyle(
+                        color: Default_Theme.primaryColor1
+                            .withValues(alpha: 0.6))),
+              ),
+            ),
           // First-time tips are for new users only; this replays them.
           Align(
             alignment: Alignment.centerRight,

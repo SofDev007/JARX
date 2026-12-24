@@ -287,6 +287,20 @@ arcade.html, signature.html; `signature.html?live` animates).
   click replays it. "DEVELOPER · JARX" sits under it instead of a second
   typed name.
 
+## 2.4.9+68-MOM: JARX for Mummy fixes (25 Dec 2026)
+
+Installed 2.4.8+67-MOM on Mummy's phone (Samsung M34, over 1.0.0+31, data kept); her first test asked for:
+- **Play video for YouTube Music songs** (MOM only): `hasVideo` also takes ytmusic tracks with an 11-character id;
+  the video still comes from the YouTube Video plugin. Main app unchanged (YouTube Video songs only).
+- **Voice search in Latin letters**: the phone recognizer listens in `en-IN` (was `hi-IN`, which gave Devanagari
+  that YouTube Music can't find); anything still in Devanagari (Whisper fallback) goes through `romanize()`
+  in `voice_search.dart`.
+- **JioSaavn chip hidden in Search** (MOM only): developer page checkbox "Show JioSaavn in Search", off by
+  default (`MomJioSaavnChip`, setting `momShowJioSaavn`). The JioSaavn fallback for songs YouTube can't play is untouched.
+- Not changed (by design, explained to the owner): "See all my songs" shows only after 20+ counted songs; snow
+  needs her signed in and the admin "Christmas" switch on for her.
+- Version 2.4.9-MOM+68, APK `jarx_mom_v2.4.9+68_arm64-v8a.apk`. Next main build = 2.4.10+69.
+
 ## 2.4.8+67-MOM: JARX for Mummy (22 Dec 2026)
 
 Built, NOT installed, pushed, deployed or released (waiting for the owner).
@@ -323,7 +337,7 @@ android-arm64 --build-number 67 --dart-define=JARX_EDITION=mom`, versionName
   adds MUMMY_RULE (only "mummy", creator Arnav).
 - **Own update channel:** MOM sees only release files with "mom" in the name
   (`isMomApk`), the main app never sees them. Tag `v2.4.8-mom+67`,
-  APK `jarx_mom_v2.4.8+67_arm64-v8a.apk`. Next main build = 2.4.9+68.
+  APK `jarx_mom_v2.4.8+67_arm64-v8a.apk`. Next main build = 2.4.10+69 (68 went to MOM 2.4.9).
   MOM file names must start with `jarx_mom_` and never contain "android" (66 and older take any "android" file as their update).
 - **Family link** (all editions, server `server/src/family.js`, migration
   `0005_family.sql`): /admin › Family links a JARX user by email; they get

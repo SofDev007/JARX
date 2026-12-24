@@ -34,4 +34,16 @@ void main() {
     expect(usableWords(' . '), isFalse);
     expect(usableWords(null), isFalse);
   });
+
+  test('Hindi words in Latin letters for search', () {
+    for (final (hi, want) in [
+      ('मेरे सपनों की रानी', 'mere sapnon ki rani'),
+      ('लग जा गले', 'lag ja gale'),
+      ('किशोर कुमार', 'kishor kumar'),
+      ('ज़िंदगी', 'zindagi'),
+    ]) {
+      expect(romanize(hi), want);
+    }
+    expect(romanize('lag jaa gale'), 'lag jaa gale');
+  });
 }
