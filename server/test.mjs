@@ -337,7 +337,10 @@ assert.equal((await say('show me the video of aadat')).body.play.video, true, 'v
   const quiet = await say('shh');
   assert.equal(quiet.status, 200, 'an answer that only acts is a real answer');
   assert.equal(quiet.body.reply, 'Done. 👍');
-  const { intentOf, systemPrompt, cleanActions } = await import('./src/ai.js');
+  const { intentOf, systemPrompt, cleanActions, counter } = await import('./src/ai.js');
+  // The ai_usage column name is allowlisted, never interpolated unchecked.
+  assert.equal(counter('chats'), 'chats');
+  assert.throws(() => counter('chats = chats + 999, tags'), /bad counter/);
   assert.deepEqual(intentOf('kuch romantic sunao'), { music: true, howTo: false });
   assert.deepEqual(intentOf('how do I start a jam'), { music: false, howTo: true });
   assert.deepEqual(intentOf('hi'), { music: false, howTo: false });

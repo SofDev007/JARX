@@ -99,15 +99,24 @@ export async function complete(env, messages, maxTokens, valid = () => true, { b
 }
 
 /** Adds one to today's [what] count; false when that passes [limit]. */
+// `what` names a column, so it is never interpolated unchecked: only these.
+export const COUNTERS = { chats: 'chats', tags: 'tags' };
+export const counter = (what) => {
+  const c = COUNTERS[what];
+  if (!c) throw new Error('bad counter: ' + what);
+  return c;
+};
 async function spend(env, user, what, limit) {
+  const col = counter(what);
   const row = await env.DB.prepare(
-    `INSERT INTO ai_usage (user_id, day, ${what}) VALUES (?, ?, 1)
-     ON CONFLICT(user_id, day) DO UPDATE SET ${what} = ${what} + 1 RETURNING ${what} AS n`)
+    `INSERT INTO ai_usage (user_id, day, ${col}) VALUES (?, ?, 1)
+     ON CONFLICT(user_id, day) DO UPDATE SET ${col} = ${col} + 1 RETURNING ${col} AS n`)
     .bind(user.id, today()).first();
   return row.n <= limit;
 }
 const refund = (env, user, what) => env.DB.prepare(
-  `UPDATE ai_usage SET ${what} = ${what} - 1 WHERE user_id = ? AND day = ?`).bind(user.id, today()).run();
+  `UPDATE ai_usage SET ${counter(what)} = ${counter(what)} - 1 WHERE user_id = ? AND day = ?`)
+  .bind(user.id, today()).run();
 
 const list = (v, n, len) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => clip(x, len)).filter(Boolean);
 
